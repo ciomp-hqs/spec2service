@@ -222,7 +222,7 @@ def artifact(run_id, q):
     rows = db.all_("SELECT path,content,attempt_n FROM artifacts WHERE run_id=? "
                    "AND stage_kind=? ORDER BY attempt_n DESC, id", (run_id, stage))
     if not rows:
-        raise LookupError("没有产物")
+        return {"items": []}   # 验证阶段本来就没有产物,不该当成错误
     cur = [x for x in rows if x["attempt_n"] == n] or rows
     return {"items": cur}
 
