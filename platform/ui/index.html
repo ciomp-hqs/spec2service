@@ -9,8 +9,8 @@
 <body>
 <header class="top">
   <div class="brand">
-    <span class="mark">S→S</span>
-    <span class="name">Spec → Service</span>
+    <a href="#/" class="mark">S→S</a>
+    <nav class="crumbs" id="crumbs" aria-label="层级导航"></nav>
     <span class="eng" id="eng">—</span>
   </div>
   <div class="newrun">
@@ -20,15 +20,7 @@
   </div>
 </header>
 
-<main class="layout">
-  <aside class="runs" id="runs" aria-label="运行列表"></aside>
-  <section class="detail" id="detail">
-    <div class="empty">
-      <p>左边选一个运行,或者用上面的规格新建一个。</p>
-      <p class="dim">整条流水线是 契约 → 测试 → 实现 → 验证,前两个阶段会停下来等人审核。</p>
-    </div>
-  </section>
-</main>
+<main id="view" class="view"></main>
 
 <dialog id="pasteDlg" class="dlg">
   <form method="dialog">
@@ -44,15 +36,6 @@
     </div>
   </form>
 </dialog>
-
-<template id="tpl-run-row">
-  <button class="row">
-    <span class="st"></span>
-    <span class="spec"></span>
-    <span class="stage"></span>
-    <span class="cost"></span>
-  </button>
-</template>
 
 <script src="/static/app.js"></script>
 </body>

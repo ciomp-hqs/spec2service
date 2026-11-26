@@ -77,6 +77,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._static(path[len("/static/"):])
             if path == "/api/specs":
                 return self._json(200, {"items": list_specs()})
+            if path == "/api/overview":
+                return self._json(200, overview())
             if path == "/api/runs":
                 rows = db.all_("SELECT * FROM runs ORDER BY created_at DESC LIMIT 60")
                 return self._json(200, {"items": [summary(r) for r in rows]})
@@ -108,6 +110,8 @@ class Handler(BaseHTTPRequestHandler):
         if body is None:
             return self._json(400, {"error": "invalid_json"})
         try:
+            if path == "/api/overview":
+                return self._json(200, overview())
             if path == "/api/runs":
                 spec = body.get("spec") or ""
                 text = body.get("spec_text")
@@ -232,13 +236,78 @@ def diff(run_id, q):
             "old_n": a, "new_n": b}
 
 
+REASON_KEYS = ["user_paused", "network", "rate_limit", "crash",
+               "timeout", "budget", "fatal", "done"]
+
+
+def overview():
+    """全局视角:状态管理 agent 是编排层,它管的是下面所有任务 agent。"""
+    runs = db.all_("SELECT * FROM runs ORDER BY created_at DESC LIMIT 60")
+    run_by_id = {r["id"]: r for r in runs}
+
+    agents, reasons = [], {k: 0 for k in REASON_KEYS}
+    sm = {"observe": 0, "classify": 0, "decide": 0, "act": 0, "ms": 0,
+          "last": None, "decision": None}
+    lifecycle_all = []
+
+    for r in runs:
+        stages = db.all_("SELECT * FROM stages WHERE run_id=? ORDER BY seq", (r["id"],))
+        for a in agent_stats(r["id"], stages):
+            if a["kind"] == "statemgr":
+                for k in ("observe", "classify", "decide", "act"):
+                    sm[k] += a.get(k, 0)
+                sm["ms"] += a.get("ms", 0)
+                sm["decision"] = a.get("decision") or sm["decision"]
+                sm["last"] = a.get("last") or sm["last"]
+                continue
+            st = next((x for x in stages if x["id"] == a["key"]), None)
+            agents.append({
+                "run_id": r["id"], "run_spec": r["spec_name"],
+                "run_status": r["status"], "run_paused": r["paused"],
+                "stage_seq": st["seq"] if st else None,
+                "stage_kind": st["kind"] if st else None,
+                "stage_label": a["label"],
+                "status": st["status"] if st else "?",
+                "model_calls": a["model_calls"], "tool_calls": a["tool_calls"],
+                "ms": a["ms"], "events": a["events"],
+                "tokens_in": a["tokens_in"], "tokens_out": a["tokens_out"],
+                "cost_usd": a["cost_usd"],
+            })
+        for x in lifecycle(r["id"]):
+            x["run_spec"] = r["spec_name"]
+            lifecycle_all.append(x)
+
+    for x in lifecycle_all:
+        if x["kind"] in ("decide", "act") and x["reason"] in reasons:
+            reasons[x["reason"]] += 1
+
+    lifecycle_all.sort(key=lambda x: (x["ts"] or "", x["id"]), reverse=True)
+
+    return {
+        "statemgr": sm,
+        "runs": [summary(r) for r in runs],
+        "agents": agents,
+        "lifecycle": lifecycle_all[:120],
+        "reasons": reasons,
+        "totals": {
+            "runs": len(runs),
+            "agents": len(agents),
+            "running": sum(1 for a in agents if a["status"] == "running"),
+            "awaiting": sum(1 for a in agents if a["status"] == "awaiting_review"),
+            "paused": sum(1 for a in agents if a["status"] == "paused"
+                          or a["run_paused"]),
+            "failed": sum(1 for r in runs if r["status"] == "failed"),
+        },
+    }
+
+
 def agent_stats(run_id, stages):
     """按 agent 汇总:调用次数、耗时、token、成本。
 
     状态管理 agent 不调模型,它的指标是观察/归因/决策的条数。
     """
     evs = db.all_("SELECT * FROM events WHERE run_id=? ORDER BY seq", (run_id,))
-    label = {s["id"]: s["label"] for s in stages}
+    label = {s["id"]: STAGE_LABEL.get(s["kind"], s["kind"]) for s in stages}
     agg = {}
 
     def slot(key, lbl, kind):
@@ -272,7 +341,7 @@ def agent_stats(run_id, stages):
             sm[r["kind"]] += 1
         sm["ms"] += r["duration_ms"] or 0
         # 按"决策"计一次事件,避免观察/归因/决策/执行四步各算一次
-        if r["reason"] and r["kind"] == "decide":
+        if r["reason"] and r["kind"] in ("decide", "act"):
             sm["by_reason"][r["reason"]] = sm["by_reason"].get(r["reason"], 0) + 1
             sm["reason"] = r["reason"]
         if r["decision"]:
