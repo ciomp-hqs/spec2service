@@ -3,36 +3,42 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Spec → Service 平台</title>
+<title>Spec → Service</title>
 <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
-<header class="top">
-  <div class="brand">
-    <a href="#/" class="mark">S→S</a>
-    <nav class="crumbs" id="crumbs" aria-label="层级导航"></nav>
-    <span class="eng" id="eng">—</span>
-  </div>
-  <div class="newrun">
-    <select id="spec" aria-label="选择规格"></select>
-    <button id="create" class="primary">新建运行</button>
-    <button id="paste" class="ghost" title="吃进一份没见过的规格">粘贴规格…</button>
-  </div>
-</header>
+<div class="win">
 
-<main id="view" class="view"></main>
+  <aside class="sidebar">
+    <div class="sb-head">
+      <span class="logo">S→S</span>
+      <span class="sb-title">Spec → Service</span>
+    </div>
+    <nav class="sb-scroll" id="sidebar"></nav>
+    <div class="sb-foot">
+      <span class="engine" id="engine">demo</span>
+      <span class="live" id="live"></span>
+    </div>
+  </aside>
 
-<dialog id="pasteDlg" class="dlg">
+  <main class="main">
+    <header class="toolbar" id="toolbar"></header>
+    <div class="scroll" id="scroll"></div>
+  </main>
+
+</div>
+
+<dialog id="pasteDlg" class="sheet">
   <form method="dialog">
     <h2>粘贴一份规格</h2>
-    <p class="dim">评审时会现场给一份没见过的规格。它遵守同一份 CONVENTIONS.md,直接贴进来即可。</p>
+    <p class="hint">评审时会现场给一份没见过的规格,遵守同一份 CONVENTIONS.md。</p>
     <label for="pname">规格名</label>
-    <input id="pname" value="unknown-spec" spellcheck="false">
-    <label for="ptext">规格正文(Markdown)</label>
-    <textarea id="ptext" spellcheck="false" placeholder="# 业务规格:…&#10;&#10;本服务遵守 CONVENTIONS.md。"></textarea>
-    <div class="actions">
-      <button type="button" id="pcancel" class="ghost">取消</button>
-      <button type="button" id="psubmit" class="primary">开始运行</button>
+    <input id="pname" value="unknown-spec" spellcheck="false" autocomplete="off">
+    <label for="ptext">规格正文</label>
+    <textarea id="ptext" spellcheck="false" placeholder="# 业务规格:…&#10;&#10;## 端点&#10;&#10;### POST /things"></textarea>
+    <div class="sheet-actions">
+      <button type="button" id="pcancel">取消</button>
+      <button type="button" id="psubmit" class="default">开始运行</button>
     </div>
   </form>
 </dialog>
