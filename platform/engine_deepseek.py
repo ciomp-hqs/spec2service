@@ -9,6 +9,7 @@ import time
 import urllib.error
 import urllib.request
 
+import db
 from engine import StageResult
 from tools import ToolError
 
@@ -162,6 +163,17 @@ class DeepSeekEngine:
         self.stage_model = model
 
     # -- 一次 HTTP ------------------------------------------------------
+    def _key(self):
+        """每轮都读一次:用户在界面上改了 key 立刻生效,不用重启。"""
+        k = (db.setting_get("deepseek_api_key") or self.key or "").strip()
+        if not k:
+            raise RuntimeError("没有配置 DeepSeek API Key:请点右上角 ⚙ 设置填入")
+        return k
+
+    def _model_for(self, kind):
+        return (db.setting_get("model_" + kind) or
+                STAGE_MODEL.get(kind) or self.model)
+
     def _chat(self, messages, tools):
         body = json.dumps({"model": self.stage_model, "messages": messages,
                            "tools": tools,
@@ -169,7 +181,7 @@ class DeepSeekEngine:
         req = urllib.request.Request(
             self.base + "/chat/completions", data=body, method="POST",
             headers={"Content-Type": "application/json",
-                     "Authorization": "Bearer " + self.key})
+                     "Authorization": "Bearer " + self._key()})
         for attempt in range(4):
             try:
                 with urllib.request.urlopen(req, timeout=180) as r:
@@ -215,7 +227,7 @@ class DeepSeekEngine:
         kind = ctx["stage_kind"]
         tools = ctx["tools"]
         emit = ctx["emit"]
-        self.stage_model = STAGE_MODEL.get(kind, self.model)
+        self.stage_model = self._model_for(kind)
 
         sysprompt = SYSTEM
         if kind == "impl":
@@ -251,7 +263,7 @@ class DeepSeekEngine:
 
         summary = ""
         tin = tout = 0
-        for step in range(MAX_STEPS):
+        for step in range(budget):   # 用和提示里一致的真实预算
             if ctx.get("should_stop") and ctx["should_stop"]():
                 break
             t0 = time.time()

@@ -194,9 +194,8 @@ def test_list_is_paginated():
 def make_engine(kind):
     kind = (kind or "mock").lower()
     if kind == "deepseek":
-        key = os.environ.get("DEEPSEEK_API_KEY")
-        if not key:
-            raise SystemExit("选了 deepseek 引擎但没有 DEEPSEEK_API_KEY(见 .env)")
         from engine_deepseek import DeepSeekEngine
-        return DeepSeekEngine(key)
+        # 没有 key 也照常启动:否则界面上就没机会填 key 了。
+        # 真正缺 key 时会在阶段执行时报错,由状态管理 agent 归因。
+        return DeepSeekEngine(os.environ.get("DEEPSEEK_API_KEY") or "")
     return MockEngine()

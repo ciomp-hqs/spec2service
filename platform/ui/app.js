@@ -912,7 +912,10 @@ function newRunControls() {
   };
   const paste = el("button", "btn", "粘贴规格…");
   paste.onclick = () => $("#pasteDlg").showModal();
-  wrap.append(sel, mk, paste);
+  const gear = el("button", "btn gear", "⚙");
+  gear.title = "设置";
+  gear.onclick = openSettings;
+  wrap.append(sel, mk, paste, gear);
   return wrap;
 }
 
@@ -926,6 +929,58 @@ const toolbarObserver = new MutationObserver(() => {
   if (sp) tb.insertBefore(g, sp.nextSibling); else tb.append(g);
 });
 toolbarObserver.observe($("#toolbar"), { childList: true });
+
+/* ---------- 设置 ---------- */
+async function openSettings() {
+  const d = $("#setDlg");
+  let cfg;
+  try { cfg = await api("/api/settings"); }
+  catch (e) { alert("读不到设置:" + e.message); return; }
+
+  $("#skey").value = "";
+  $("#skey").placeholder = cfg.has_key
+    ? "当前 " + cfg.key_hint + "(留空表示不修改)"
+    : "sk-…";
+  $("#keynote").textContent = cfg.has_key
+    ? (cfg.from_env ? "目前来自 .env 文件;填写后以数据库里的为准。"
+                    : "已保存在数据库里。")
+    : "还没有配置 key,deepseek 引擎会直接报错。";
+
+  for (const k of ["contract", "tests", "impl"]) {
+    const sel = $("#m" + k);
+    sel.innerHTML = "";
+    for (const m of cfg.choices) {
+      const o = el("option", null, m);
+      o.value = m;
+      sel.append(o);
+    }
+    sel.value = cfg.models[k] || cfg.choices[0];
+  }
+  d.showModal();
+}
+
+$("#scancel").onclick = () => $("#setDlg").close();
+$("#ssave").onclick = async () => {
+  const body = {
+    api_key: $("#skey").value.trim(),
+    model_contract: $("#mcontract").value,
+    model_tests: $("#mtests").value,
+    model_impl: $("#mimpl").value,
+  };
+  const b = $("#ssave");
+  b.disabled = true;
+  try {
+    const r = await api("/api/settings", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    $("#setDlg").close();
+    $("#engine").textContent = r.engine === "mock" ? "demo" : r.engine;
+  } catch (e) {
+    alert("保存失败:" + e.message);
+  } finally { b.disabled = false; }
+};
 
 /* 弹层 */
 const dlg = $("#pasteDlg");

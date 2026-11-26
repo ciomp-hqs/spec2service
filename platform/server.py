@@ -78,6 +78,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._static(path[len("/static/"):])
             if path == "/api/specs":
                 return self._json(200, {"items": list_specs()})
+            if path == "/api/settings":
+                return self._json(200, settings_view())
             if path == "/api/conventions":
                 return self._json(200, conventions())
             if path == "/api/overview":
@@ -131,6 +133,8 @@ class Handler(BaseHTTPRequestHandler):
                     rid = ORCH.create_run(spec, open(path_, encoding="utf-8").read(),
                                           float(body.get("budget") or 2.0))
                 return self._json(201, {"id": rid})
+            if path == "/api/settings":
+                return self._json(200, settings_save(body))
             m = re.match(r"^/api/runs/([\w]+)/pause$", path)
             if m:
                 ORCH.pause(m.group(1), detail=body.get("detail") or "用户主动暂停")
@@ -250,6 +254,42 @@ def diff(run_id, q):
 
 REASON_KEYS = ["user_paused", "network", "rate_limit", "crash",
                "timeout", "budget", "fatal", "done"]
+
+
+def _mask(k):
+    if not k:
+        return ""
+    return (k[:6] + "…" + k[-4:]) if len(k) > 12 else "已设置"
+
+
+def settings_view():
+    """只回掩码:明文 key 永远不出服务端。"""
+    key = db.setting_get("deepseek_api_key") or os.environ.get("DEEPSEEK_API_KEY") or ""
+    return {
+        "engine": os.environ.get("PLATFORM_ENGINE", "mock"),
+        "has_key": bool(key),
+        "key_hint": _mask(key),
+        "from_env": not bool(db.setting_get("deepseek_api_key")),
+        "models": {
+            "contract": db.setting_get("model_contract") or os.environ.get(
+                "DEEPSEEK_MODEL_CONTRACT", "deepseek-flash"),
+            "tests": db.setting_get("model_tests") or os.environ.get(
+                "DEEPSEEK_MODEL_TESTS", "deepseek-flash"),
+            "impl": db.setting_get("model_impl") or "deepseek-v4-pro",
+        },
+        "choices": ["deepseek-flash", "deepseek-v4-pro"],
+    }
+
+
+def settings_save(body):
+    key = (body.get("api_key") or "").strip()
+    if key:
+        db.setting_set("deepseek_api_key", key)
+    for k in ("contract", "tests", "impl"):
+        v = (body.get("model_" + k) or "").strip()
+        if v:
+            db.setting_set("model_" + k, v)
+    return {"ok": True, **settings_view()}
 
 
 def conventions():

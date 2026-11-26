@@ -125,6 +125,10 @@ CREATE TABLE IF NOT EXISTS lifecycle (
   rationale   TEXT,
   duration_ms INTEGER
 );
+CREATE TABLE IF NOT EXISTS settings (
+  k TEXT PRIMARY KEY,
+  v TEXT
+);
 CREATE INDEX IF NOT EXISTS ix_events_run ON events(run_id, seq);
 CREATE INDEX IF NOT EXISTS ix_tasks_run ON tasks(run_id, ordinal);
 CREATE INDEX IF NOT EXISTS ix_life_run ON lifecycle(run_id, id);
@@ -169,6 +173,17 @@ def init():
             have = {r[1] for r in c.execute(f"PRAGMA table_info({table})")}
             if col not in have:
                 c.execute(f"ALTER TABLE {table} ADD COLUMN {col} {decl}")
+
+
+def setting_get(k, default=None):
+    r = one("SELECT v FROM settings WHERE k=?", (k,))
+    return r["v"] if r else default
+
+
+def setting_set(k, v):
+    with conn() as c:
+        c.execute("INSERT INTO settings(k,v) VALUES(?,?) "
+                  "ON CONFLICT(k) DO UPDATE SET v=excluded.v", (k, v))
 
 
 def one(sql, args=()):

@@ -28,6 +28,31 @@
 
 </div>
 
+<dialog id="setDlg" class="sheet">
+  <form method="dialog">
+    <h2>设置</h2>
+    <p class="hint">模型 key 只存在本机数据库里,接口只回掩码,明文不会回到浏览器。</p>
+
+    <label for="skey">DeepSeek API Key</label>
+    <input id="skey" spellcheck="false" autocomplete="off" placeholder="sk-…(留空表示不修改)">
+    <p class="field-note" id="keynote">—</p>
+
+    <div class="model-grid">
+      <label for="mcontract">S1 契约</label>
+      <select id="mcontract"></select>
+      <label for="mtests">S2 测试</label>
+      <select id="mtests"></select>
+      <label for="mimpl">S3 实现</label>
+      <select id="mimpl"></select>
+    </div>
+
+    <div class="sheet-actions">
+      <button type="button" id="scancel">取消</button>
+      <button type="button" id="ssave" class="default">保存</button>
+    </div>
+  </form>
+</dialog>
+
 <dialog id="pasteDlg" class="sheet">
   <form method="dialog">
     <h2>粘贴一份规格</h2>
