@@ -363,3 +363,47 @@ select.btn::-ms-expand{display:none}
 .sb-leaf{font-size:.66rem;color:var(--text-3);width:.8rem;text-align:center}
 .sb-item.on2{background:var(--accent-soft);color:var(--accent)}
 .sb-item.on2 .sb-leaf{color:var(--accent)}
+
+/* ---------- 审核聚焦卡 ---------- */
+.card.focus{border:1.5px solid var(--orange);box-shadow:0 0 0 4px var(--orange-soft),
+  0 8px 28px rgba(0,0,0,.10)}
+.focus-h{display:flex;align-items:center;justify-content:space-between;gap:.6rem;
+  padding:.7rem .95rem;background:var(--orange-soft);border-bottom:.5px solid var(--orange)}
+.fh-l{display:flex;align-items:center;gap:.5rem;min-width:0}
+.fh-l b{font-size:.9rem;font-weight:600}
+.fh-stage{font-family:var(--mono);font-size:.72rem;color:var(--text-2);
+  background:var(--panel);border-radius:4px;padding:.05rem .4rem}
+.fh-wait{font-size:.72rem;color:var(--orange);font-variant-numeric:tabular-nums}
+.focus-body{padding:.2rem .95rem .9rem}
+.fsec{margin-top:.85rem}
+.fsec:first-child{margin-top:.55rem}
+.fsec-t{display:flex;align-items:center;justify-content:space-between;gap:.6rem;
+  font-size:.72rem;font-weight:600;color:var(--text-2);letter-spacing:.02em;
+  padding-bottom:.35rem;border-bottom:.5px solid var(--sep);margin-bottom:.45rem}
+.fstat{font-family:var(--mono);font-size:.7rem;font-weight:400;color:var(--text-3)}
+.fstat .add{color:var(--green)} .fstat .del{color:var(--red)}
+.ffacts{display:flex;flex-wrap:wrap;gap:.4rem}
+.ff{display:inline-flex;gap:.3rem;align-items:baseline;background:var(--panel-2);
+  border-radius:5px;padding:.2rem .45rem;font-size:.72rem}
+.ffk{color:var(--text-3);font-size:.68rem}
+.ffv{font-family:var(--mono);font-variant-numeric:tabular-nums}
+.fsum{margin:.5rem 0 0;font-size:.8rem;line-height:1.5;color:var(--text)}
+.diff.focus-diff{max-height:26rem;border:.5px solid var(--sep);border-radius:6px;
+  background:var(--panel-2);padding:.35rem 0}
+.consequences{display:grid;grid-template-columns:1fr 1fr;gap:.5rem;margin-bottom:.6rem}
+@media (max-width:52rem){.consequences{grid-template-columns:1fr}}
+.cons{display:flex;gap:.4rem;align-items:baseline;font-size:.75rem;line-height:1.45;
+  border-radius:6px;padding:.45rem .55rem}
+.cons b{font-weight:600;white-space:nowrap}
+.cons.ok{background:var(--green-soft)}
+.cons.ok b{color:var(--green)}
+.cons.no{background:var(--red-soft)}
+.cons.no b{color:var(--red)}
+.act-hint{font-size:.72rem;color:var(--text-3);margin-right:auto;line-height:1.4}
+textarea.warn{border-color:var(--red);box-shadow:0 0 0 3px var(--red-soft)}
+
+/* 阶段卡待审标记 */
+.stage.needs{border-color:var(--orange);box-shadow:0 0 0 3px var(--orange-soft),var(--shadow)}
+.stage .k{display:flex;align-items:center;justify-content:space-between;gap:.3rem}
+.needs-badge{font-size:.62rem;font-weight:600;color:#fff;background:var(--orange);
+  border-radius:4px;padding:.05rem .3rem;white-space:nowrap}

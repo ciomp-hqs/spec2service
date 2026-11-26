@@ -456,11 +456,17 @@ async function renderWorkspace() {
   }
   if (r.error) w.append(el("div", "err", r.error));
 
+  const awaiting = d.stages.find(s => s.status === "awaiting_review");
+  if (awaiting) w.append(reviewFocus(d, r, awaiting));
+
   const stages = el("div", "stages");
   for (const s of d.stages) {
-    const a = el("a", "stage " + s.status);
+    const a = el("a", "stage " + s.status + (s.status === "awaiting_review" ? " needs" : ""));
     a.href = `#/run/${r.id}/stage/${s.seq}`;
-    a.append(el("div", "k", s.label + " · " + (STAGE_STATE[s.status] || s.status)));
+    const k = el("div", "k");
+    k.append(el("span", null, s.label + " · " + (STAGE_STATE[s.status] || s.status)));
+    if (s.status === "awaiting_review") k.append(el("span", "needs-badge", "待你批准"));
+    a.append(k);
     a.append(el("div", "v", s.attempts.length
       ? `第 ${s.attempts.length} 次 · ${s.attempts[s.attempts.length - 1].status}`
       : "尚未开始"));
@@ -475,10 +481,9 @@ async function renderWorkspace() {
 
   const cols = el("div", "cols");
   cols.append(timeline(d.events, "运行时间线"));
-  const awaiting = d.stages.find(s => s.status === "awaiting_review");
   const side = el("div");
-  side.append(awaiting ? reviewCard(r, awaiting) : artifactCard(r,
-    [...d.stages].reverse().find(s => s.status === "done")));
+  side.append(artifactCard(r, awaiting
+    || [...d.stages].reverse().find(s => s.status === "done")));
   cols.append(side);
   w.append(cols);
 
@@ -595,38 +600,120 @@ function pretty(t) {
 }
 
 /* ---------- 审核 / 产物 ---------- */
-function reviewCard(run, stage) {
-  const box = el("div", "review");
-  box.append(el("p", null, "下面是本阶段产物与上一次尝试的差异。打回意见会带进下一轮上下文。"));
-  const diff = el("div", "diff");
-  diff.textContent = "载入差异…";
-  box.append(diff);
+function reviewFocus(d, run, stage) {
+  const last = stage.attempts[stage.attempts.length - 1] || {};
+  const nextStage = d.stages.find(x => x.seq === stage.seq + 1);
+  const waiting = stage.review && stage.review.created_at
+    ? relTime(stage.review.created_at) : "";
+
+  const c = el("div", "card focus");
+  c.id = "review-anchor";
+
+  const h = el("div", "focus-h");
+  const ht = el("div", "fh-l");
+  ht.append(el("span", "dot awaiting_review"));
+  ht.append(el("b", null, "需要你决定"));
+  ht.append(el("span", "fh-stage", stage.label));
+  if (waiting) ht.append(el("span", "fh-wait", "已等待 " + waiting));
+  h.append(ht);
+  const jump = el("button", "btn", "跳到差异 ↓");
+  jump.onclick = () => {
+    const t = c.querySelector(".focus-diff");
+    if (t) t.scrollIntoView({ block: "nearest" });
+  };
+  h.append(jump);
+  c.append(h);
+
+  const body = el("div", "focus-body");
+
+  /* 这一轮产出了什么 */
+  const secA = el("div", "fsec");
+  secA.append(el("div", "fsec-t", "① 这一轮产出了什么"));
+  const facts = el("div", "ffacts");
+  const fact = (k, v) => { const f = el("div", "ff");
+    f.append(el("span", "ffk", k)); f.append(el("span", "ffv", v)); return f; };
+  facts.append(fact("尝试", `第 ${stage.attempts.length} 次`));
+  facts.append(fact("状态", last.status || "—"));
+  facts.append(fact("耗时", fmtMs(last.duration_ms == null ? null : last.duration_ms)));
+  facts.append(fact("token", fmtTok(last.tokens_in, last.tokens_out)));
+  facts.append(fact("成本", money(last.cost_usd)));
+  secA.append(facts);
+  if (last.summary) secA.append(el("p", "fsum", last.summary));
+  body.append(secA);
+
+  /* 和上一轮差在哪 */
+  const secB = el("div", "fsec");
+  const bt = el("div", "fsec-t");
+  bt.append(el("span", null, "② 和上一轮差在哪"));
+  const stat = el("span", "fstat", "载入中…");
+  bt.append(stat);
+  secB.append(bt);
+
+  const diffBox = el("div", "diff focus-diff");
+  diffBox.textContent = "载入差异…";
+  secB.append(diffBox);
+
   api(`/api/runs/${run.id}/diff?stage=${stage.kind}`).then(x => {
-    diff.innerHTML = "";
+    diffBox.innerHTML = "";
     if (!x.unified) {
-      diff.append(el("span", "ln", x.old == null ? "(第一轮,无可对比)" : "(两轮产物相同)"));
-      if (x.new) for (const ln of x.new.split("\n").slice(0, 50)) diff.append(el("span", "ln", ln));
-    } else {
-      for (const ln of x.unified.split("\n")) {
-        let c = "ln";
-        if (/^(\+\+\+|---|@@)/.test(ln)) c += " hunk";
-        else if (ln.startsWith("+")) c += " add";
-        else if (ln.startsWith("-")) c += " del";
-        diff.append(el("span", c, ln));
-      }
+      stat.textContent = x.old == null ? "首次产出 · 无上一轮可对比" : "两轮产物相同";
+      const src = x.new || "";
+      const lines = src.split("\n");
+      for (const ln of lines.slice(0, 120)) diffBox.append(el("span", "ln", ln));
+      if (lines.length > 120) diffBox.append(el("span", "ln hunk", `… 还有 ${lines.length - 120} 行`));
+      return;
     }
-  }).catch(e => { diff.textContent = "差异载入失败:" + e.message; });
+    let add = 0, del = 0;
+    for (const ln of x.unified.split("\n")) {
+      if (ln.startsWith("+") && !ln.startsWith("+++")) add++;
+      else if (ln.startsWith("-") && !ln.startsWith("---")) del++;
+    }
+    stat.innerHTML = `<span class="add">+${add}</span> <span class="del">−${del}</span>` +
+      ` · 第 ${x.old_n} → 第 ${x.new_n} 轮`;
+    for (const ln of x.unified.split("\n")) {
+      let cls = "ln";
+      if (/^(\+\+\+|---|@@)/.test(ln)) cls += " hunk";
+      else if (ln.startsWith("+")) cls += " add";
+      else if (ln.startsWith("-")) cls += " del";
+      diffBox.append(el("span", cls, ln));
+    }
+  }).catch(e => { stat.textContent = "差异载入失败"; diffBox.textContent = e.message; });
+  body.append(secB);
+
+  /* 决定 */
+  const secC = el("div", "fsec");
+  secC.append(el("div", "fsec-t", "③ 你的决定"));
+
+  const cons = el("div", "consequences");
+  const okc = el("div", "cons ok");
+  okc.append(el("b", null, "批准"));
+  okc.append(el("span", null, nextStage
+    ? ` → 进入 ${nextStage.label},产物锁为下游输入`
+    : " → 所有阶段完成,运行成功"));
+  const noc = el("div", "cons no");
+  noc.append(el("b", null, "打回"));
+  noc.append(el("span", null, ` → ${stage.label} 重跑一次,下面写的意见会作为 review_note 进入下一轮上下文`));
+  cons.append(okc, noc);
+  secC.append(cons);
 
   const ta = document.createElement("textarea");
-  ta.placeholder = "打回意见(批准可留空)";
+  ta.placeholder = "打回意见:写清楚哪里不对、期望是什么。批准可以留空。";
   ta.value = draft;
   ta.oninput = () => { draft = ta.value; };
-  box.append(ta);
+  secC.append(ta);
 
   const acts = el("div", "actions");
-  const ok = el("button", "btn approve", "批准");
+  const hint = el("span", "act-hint");
+  hint.textContent = "批准不可撤回;打回会重跑,并消耗一次尝试预算。";
   const no = el("button", "btn reject", "打回");
+  const ok = el("button", "btn approve", "批准并继续");
   const send = async dec => {
+    if (dec === "reject" && !ta.value.trim()) {
+      ta.focus();
+      ta.classList.add("warn");
+      hint.textContent = "打回需要写意见 —— 否则下一轮不知道该改什么。";
+      return;
+    }
     ok.disabled = no.disabled = true;
     try {
       await api(`/api/runs/${run.id}/stages/${stage.seq}/review`, {
@@ -635,13 +722,28 @@ function reviewCard(run, stage) {
       });
       draft = "";
       await refresh(true);
-    } catch (e) { alert("提交失败:" + e.message); ok.disabled = no.disabled = false; }
+    } catch (e) {
+      alert("提交失败:" + e.message);
+      ok.disabled = no.disabled = false;
+    }
   };
   ok.onclick = () => send("approve");
   no.onclick = () => send("reject");
-  acts.append(ok, no);
-  box.append(acts);
-  return card("人工审核 · " + stage.label, null, box);
+  acts.append(hint, no, ok);
+  secC.append(acts);
+  body.append(secC);
+
+  c.append(body);
+  return c;
+}
+
+function relTime(iso) {
+  const t = Date.parse(iso);
+  if (!t) return "";
+  const s = Math.max(0, (Date.now() - t) / 1000);
+  if (s < 60) return Math.round(s) + " 秒";
+  if (s < 3600) return Math.round(s / 60) + " 分钟";
+  return Math.round(s / 3600) + " 小时";
 }
 
 function artifactCard(run, stage) {

@@ -87,9 +87,20 @@ class MockEngine:
                  "why": "规格说 400 计入限流而 429 不计入;若 400 先判,超限时的坏 JSON 会继续消耗名额"},
             ],
         }
+        # 审核意见真的进产物:打回后这一轮会多出一条修订记录,审核页能看到差异
+        note = (ctx.get("review_note") or "").strip()
+        if note:
+            ir["assumptions"].append({
+                "q": "上一轮审核意见", "a": note,
+                "why": "按意见修订,本轮沿用", "from_review": True,
+            })
+            ir["revision"] = ir.get("revision", 0) + 1
         ctx["tools"].write_file("contract.json",
                                 json.dumps(ir, ensure_ascii=False, indent=2))
-        return StageResult(True, "抽出 2 个端点、1 条业务冲突、1 条显式假设",
+        summary = "抽出 2 个端点、1 条业务冲突、1 条显式假设"
+        if ctx.get("review_note"):
+            summary += ";已按审核意见修订"
+        return StageResult(True, summary,
                            {"contract.json": json.dumps(ir, ensure_ascii=False, indent=2)},
                            tokens_in=1840, tokens_out=920, cost=0.011)
 

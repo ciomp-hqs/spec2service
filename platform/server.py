@@ -229,9 +229,14 @@ def diff(run_id, q):
     rows = db.all_("SELECT attempt_n,path,content FROM artifacts WHERE run_id=? "
                    "AND stage_kind=? ORDER BY attempt_n", (run_id, stage))
     attempts = sorted({x["attempt_n"] for x in rows})
+    if not attempts:
+        return {"stage": stage, "attempts": [], "old": None, "new": "",
+                "unified": "", "old_n": None, "new_n": None}
     if len(attempts) < 2:
-        return {"stage": stage, "attempts": attempts, "old": None, "new": None,
-                "unified": ""}
+        # 第一轮也要能看到产物本身,否则审核页是一片空白
+        only = "\n".join(x["content"] for x in rows if x["attempt_n"] == attempts[-1])
+        return {"stage": stage, "attempts": attempts, "old": None, "new": only,
+                "unified": "", "old_n": None, "new_n": attempts[-1]}
     a, b = attempts[-2], attempts[-1]
     pa = "\n".join(x["content"] for x in rows if x["attempt_n"] == a)
     pb = "\n".join(x["content"] for x in rows if x["attempt_n"] == b)
