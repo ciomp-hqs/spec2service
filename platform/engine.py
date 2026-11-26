@@ -191,26 +191,12 @@ def test_list_is_paginated():
                            tokens_in=2100, tokens_out=1600, cost=0.021)
 
 
-class AnthropicEngine:
-    """真调模型。未配置 key 时由编排器拒绝选用。"""
-
-    name = "anthropic"
-
-    def __init__(self, api_key, model="claude-sonnet-5-5"):
-        self.api_key = api_key
-        self.model = model
-
-    def run_stage(self, ctx):
-        raise NotImplementedError(
-            "接入真实模型:用 tools 的六个工具做成 tool_use 循环,"
-            "每次调用后 emit('model', ...) 记录 token 与成本。"
-        )
-
-
 def make_engine(kind):
-    if kind == "anthropic":
-        key = os.environ.get("ANTHROPIC_API_KEY")
+    kind = (kind or "mock").lower()
+    if kind == "deepseek":
+        key = os.environ.get("DEEPSEEK_API_KEY")
         if not key:
-            raise SystemExit("选了 anthropic 引擎但没有 ANTHROPIC_API_KEY")
-        return AnthropicEngine(key)
+            raise SystemExit("选了 deepseek 引擎但没有 DEEPSEEK_API_KEY(见 .env)")
+        from engine_deepseek import DeepSeekEngine
+        return DeepSeekEngine(key)
     return MockEngine()

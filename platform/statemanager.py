@@ -43,6 +43,9 @@ def classify(exc=None, *, reason=None, detail=None):
         return "fatal", "未知原因"
 
     # 预算与超时:平台自己抛的标记
+    if type(exc).__name__ == "StageFailed":
+        return "timeout", f"未在步数预算内交付:{exc}"
+
     if isinstance(exc, BudgetExceeded):
         return "budget", str(exc)
     if isinstance(exc, subprocess.TimeoutExpired):

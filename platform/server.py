@@ -273,19 +273,21 @@ def planned_cases(ir_text):
     out = []
     for ep in ir.get("endpoints", []):
         group = f"{ep.get('method')} {ep.get('path')}"
-        for v in ep.get("validations", []):
-            e = v.get("error", {})
+        for v in ep.get("validations", []) or []:
+            e = v.get("error") or {}
             out.append({"group": group, "case": v.get("rule", ""),
                         "expect": f"{e.get('status', '')} {e.get('code', '')}".strip(),
                         "kind": "校验"})
-        for r in ep.get("business_rules", []):
-            e = r.get("error", {})
+        for r in ep.get("business_rules", []) or []:
+            e = r.get("error") or {}
             out.append({"group": group, "case": r.get("desc", ""),
                         "expect": f"{e.get('status', '')} {e.get('code', '')}".strip(),
                         "kind": "业务冲突"})
         out.append({"group": group, "case": "成功路径", "kind": "正例",
-                    "expect": str(ep.get("response", {}).get("status", ""))})
-    for t in ir.get("assumptions", []):
+                    "expect": str((ep.get("response") or {}).get("status", ""))})
+    for t in ir.get("assumptions", []) or []:
+        if not isinstance(t, dict):
+            t = {"q": str(t), "a": ""}
         out.append({"group": "假设", "case": t.get("q", ""), "kind": "假设",
                     "expect": t.get("a", "")})
     return out
@@ -304,19 +306,26 @@ def actual_cases(tests_text):
 def cases_for(run_id, stage):
     kind = stage["kind"]
     if kind == "contract":
-        row = db.one("SELECT content FROM artifacts WHERE run_id=? AND stage_kind='contract' "
+        row = db.one("SELECT content FROM artifacts WHERE run_id=? AND path='contract.json' "
                      "ORDER BY attempt_n DESC LIMIT 1", (run_id,))
         if not row:
             return {"kind": "planned", "items": []}
         return {"kind": "planned", "items": planned_cases(row["content"])}
     if kind == "tests":
-        row = db.one("SELECT content FROM artifacts WHERE run_id=? AND stage_kind='tests' "
-                     "ORDER BY attempt_n DESC LIMIT 1", (run_id,))
-        if not row:
+        # 只取测试文件;同一个阶段也可能存了 contract.json,不能盲目取最新一行
+        rows = db.all_("SELECT path,content FROM artifacts WHERE run_id=? AND "
+                       "path LIKE '%tests/%.py' ORDER BY attempt_n DESC", (run_id,))
+        if not rows:
             return {"kind": "actual", "items": []}
-        items = actual_cases(row["content"])
-        # 拿契约推导的计划用例做覆盖对照
-        ir = db.one("SELECT content FROM artifacts WHERE run_id=? AND stage_kind='contract' "
+        latest = {}
+        for r in rows:
+            latest.setdefault(r["path"], r["content"])
+        items = []
+        for path, content in latest.items():
+            for c in actual_cases(content):
+                c["file"] = path.split("/")[-1]
+                items.append(c)
+        ir = db.one("SELECT content FROM artifacts WHERE run_id=? AND path='contract.json' "
                     "ORDER BY attempt_n DESC LIMIT 1", (run_id,))
         planned = planned_cases(ir["content"]) if ir else []
         blob = " ".join(x["group"] for x in items).lower()

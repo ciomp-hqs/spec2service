@@ -15,12 +15,18 @@ from tools import Tools, ToolError
 STAGES = [("contract", True), ("tests", True), ("impl", False), ("verify", False)]
 STAGE_LABEL = {"contract": "S1 契约", "tests": "S2 测试",
                "impl": "S3 实现", "verify": "S4 验证"}
+SKELETON_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                             "..", "service_template")
 LEASE_SECONDS = 180
 MAX_ATTEMPTS = 3
 WALLCLOCK_SECONDS = 30 * 60
 
 #: 失败升级链:实现层磨不动 → 改测试 → 改契约
 ESCALATION = ["impl", "tests", "contract"]
+
+
+class StageFailed(Exception):
+    """引擎跑完但没交付。按失败处理:重试,或在同一失败集下升级。"""
 
 
 class Orchestrator:
@@ -37,7 +43,9 @@ class Orchestrator:
         rid = db.new_id("run")
         ts = db.now()
         ws = os.path.join(self.root, rid)
-        os.makedirs(os.path.join(ws, "service"), exist_ok=True)
+        svc = os.path.join(ws, "service")
+        os.makedirs(svc, exist_ok=True)
+        self._seed_workspace(ws, svc)
         with db.conn() as c:
             c.execute("INSERT INTO runs(id,created_at,updated_at,spec_name,spec_text,"
                       "status,current_stage,budget_usd,spent_usd,engine) "
@@ -51,6 +59,24 @@ class Orchestrator:
                     {"spec": spec_name, "engine": self.engine.name, "budget_usd": budget})
         self._build_tasks(rid, spec_text)
         return rid
+
+    def _seed_workspace(self, ws, svc):
+        """预置只读骨架与规格,让模型只需要写 app/ 与 tests/。"""
+        import shutil
+        skel = os.path.realpath(SKELETON_PATH)
+        for name in ("runtime", "start.sh", "RUNTIME.md"):
+            src = os.path.join(skel, name)
+            dst = os.path.join(svc, name)
+            if os.path.isdir(src):
+                shutil.copytree(src, dst, dirs_exist_ok=True,
+                                ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+            elif os.path.isfile(src):
+                shutil.copy2(src, dst)
+        os.makedirs(os.path.join(svc, "app"), exist_ok=True)
+        os.makedirs(os.path.join(svc, "tests"), exist_ok=True)
+        conv = os.path.join(skel, "..", "given", "CONVENTIONS.md")
+        if os.path.isfile(conv):
+            shutil.copy2(conv, os.path.join(ws, "CONVENTIONS.md"))
 
     def _build_tasks(self, run_id, spec_text):
         """读规格时生成任务树,落库。它是续跑的单位。"""
@@ -309,11 +335,13 @@ class Orchestrator:
         note = self._last_rejection(st["run_id"], st["id"])
         if note:
             emit("stage", "把审核意见带入本轮上下文", note)
+        fb = db.one("SELECT feedback FROM runs WHERE id=?", (st["run_id"],)) or {}
         ctx = {"stage_kind": st["kind"], "workspace": ws, "tools": tools,
                "emit": emit, "spec_name": st["spec_name"], "spec_text": st["spec_text"],
-               "review_note": note}
+               "review_note": note, "feedback": fb.get("feedback") or ""}
         result = self.engine.run_stage(ctx)
-
+        if not result.ok:
+            raise StageFailed(result.summary or "阶段未交付")
         ts = db.now()
         with db.conn() as c:
             c.execute("UPDATE attempts SET status='succeeded', ended_at=?, tokens_in=?, "
@@ -322,6 +350,8 @@ class Orchestrator:
                        result.summary, st["attempt_id"]))
             c.execute("UPDATE runs SET spent_usd=spent_usd+?, updated_at=? WHERE id=?",
                       (result.cost, ts, st["run_id"]))
+            if ctx.get("feedback"):
+                c.execute("UPDATE runs SET feedback=NULL WHERE id=?", (st["run_id"],))
             self._save_artifacts(c, st, result)
             review_required = dict(STAGES).get(st["kind"], False)
             if review_required:
@@ -420,6 +450,10 @@ class Orchestrator:
                 self._advance(c, st["run_id"], st["seq"])
                 return
 
+            st["last_failure"] = res["summary"]
+            if st["attempt_count"] >= MAX_ATTEMPTS and (run := db.one(
+                    "SELECT fail_digest FROM runs WHERE id=?", (st["run_id"],))):
+                digest = run["fail_digest"] or digest
             c.execute("UPDATE attempts SET status='failed', ended_at=?, failure_digest=?, "
                       "summary=? WHERE id=?", (ts, digest, res["summary"], st["attempt_id"]))
             c.execute("UPDATE stages SET status='pending', lease_owner=NULL, "
@@ -449,13 +483,14 @@ class Orchestrator:
                     "失败集连续两轮不变,已升级到最上游")
             return
         target = ESCALATION[level]
-        c.execute("UPDATE runs SET escalations=?, updated_at=? WHERE id=?",
-                  (level, db.now(), st["run_id"]))
-        c.execute("UPDATE stages SET status='pending', updated_at=? WHERE kind=? AND run_id=?",
-                  (db.now(), target, st["run_id"]))
-        # 上游重跑前先把下游清回待办
-        c.execute("UPDATE stages SET status='pending', updated_at=? WHERE run_id=? AND seq>?",
-                  (db.now(), st["run_id"], 0))
+        trow = c.execute("SELECT seq FROM stages WHERE run_id=? AND kind=?",
+                         (st["run_id"], target)).fetchone()
+        tseq = trow["seq"] if trow else 1
+        c.execute("UPDATE runs SET escalations=?, feedback=?, updated_at=? WHERE id=?",
+                  (level, (st.get("last_failure") or "")[:4000], db.now(), st["run_id"]))
+        # 只重置目标阶段和它下游;上游已完成的不动
+        c.execute("UPDATE stages SET status='pending', updated_at=? WHERE run_id=? AND seq>=?",
+                  (db.now(), st["run_id"], tseq))
         db.emit(c, st["run_id"], "stage",
                 f"失败集连续两轮不变 → 升级到 {STAGE_LABEL[target]}",
                 "实现层改不动,判定问题在上游")
@@ -468,6 +503,15 @@ def _plus(seconds):
 
 
 def _digest(text):
-    names = sorted({ln.strip() for ln in (text or "").splitlines()
-                    if ln.strip().startswith(("FAILED", "E   ", "assert"))})
-    return hashlib.sha256("|".join(names).encode()).hexdigest()[:16]
+    """失败集摘要:只看**哪几条用例挂了**,不看通过/失败的计数。
+
+    之前把 "1 failed, 80 passed" 也算进去了,于是每轮计数一变摘要就变,
+    升级链把原地打转误判成"在前进",实现在两层之间来回磨。
+    """
+    nodeids = sorted({ln.strip().split(" ", 1)[1] if " " in ln.strip() else ln.strip()
+                      for ln in (text or "").splitlines()
+                      if ln.strip().startswith("FAILED ")})
+    if not nodeids:
+        nodeids = sorted({ln.strip() for ln in (text or "").splitlines()
+                          if ln.strip().startswith(("E   ", "assert"))})
+    return hashlib.sha256("|".join(nodeids).encode()).hexdigest()[:16]

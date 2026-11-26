@@ -33,7 +33,8 @@ CREATE TABLE IF NOT EXISTS runs (
   error           TEXT,
   paused          INTEGER NOT NULL DEFAULT 0,
   pause_reason    TEXT,
-  resume_from     TEXT
+  resume_from     TEXT,
+  feedback        TEXT
 );
 CREATE TABLE IF NOT EXISTS stages (
   id            TEXT PRIMARY KEY,
@@ -157,6 +158,7 @@ MIGRATIONS = [
     ("runs", "paused", "INTEGER NOT NULL DEFAULT 0"),
     ("runs", "pause_reason", "TEXT"),
     ("runs", "resume_from", "TEXT"),
+    ("runs", "feedback", "TEXT"),
 ]
 
 
