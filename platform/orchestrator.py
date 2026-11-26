@@ -6,6 +6,8 @@ import threading
 import time
 
 import db
+import planner
+import statemanager as sm
 from engine import make_engine
 from tools import Tools, ToolError
 
@@ -47,7 +49,48 @@ class Orchestrator:
                           (db.new_id("stg"), rid, kind, seq, ts))
             db.emit(c, rid, "run", "运行已创建",
                     {"spec": spec_name, "engine": self.engine.name, "budget_usd": budget})
+        self._build_tasks(rid, spec_text)
         return rid
+
+    def _build_tasks(self, run_id, spec_text):
+        """读规格时生成任务树,落库。它是续跑的单位。"""
+        nodes, meta = planner.build_tree(spec_text)
+        ts = db.now()
+        with db.conn() as c:
+            for n in nodes:
+                c.execute("INSERT INTO tasks(id,run_id,parent_id,code,ordinal,title,kind,"
+                          "ref,status,updated_at) VALUES(?,?,?,?,?,?,?,?,'pending',?)",
+                          (db.new_id("tsk"), run_id, n["parent"], n["code"],
+                           n["ordinal"], n["title"], n["kind"], n["ref"], ts))
+            db.emit(c, run_id, "plan", f"生成任务树:{len(nodes)} 个节点",
+                    "根 a 是通用层;" + "、".join(
+                        n["code"] for n in nodes if n["parent"] is None)[:160])
+            db.emit(c, run_id, "plan", "任务树已落盘",
+                    "长程任务被打断后,从这里知道停在哪个节点,不必从头再来")
+        return nodes, meta
+
+    # -- 暂停 / 恢复 -----------------------------------------------------
+    def pause(self, run_id, reason="user_paused", detail="用户主动暂停"):
+        ts = db.now()
+        with db.conn() as c:
+            c.execute("UPDATE runs SET paused=1, pause_reason=?, updated_at=? WHERE id=?",
+                      (detail, ts, run_id))
+            db.emit(c, run_id, "lifecycle", "用户暂停运行", detail)
+        sm.log(run_id, "user", "act", reason=reason, detail=detail,
+               decision="wait_for_user", rationale="用户的决定,不自动重启")
+
+    def resume(self, run_id):
+        ts = db.now()
+        row = db.one("SELECT * FROM runs WHERE id=?", (run_id,))
+        if not row:
+            raise LookupError("运行不存在")
+        with db.conn() as c:
+            c.execute("UPDATE runs SET paused=0, pause_reason=NULL, status=CASE "
+                      "WHEN status='quiet' THEN 'running' ELSE status END, updated_at=? "
+                      "WHERE id=?", (ts, run_id))
+            db.emit(c, run_id, "lifecycle", "用户点了继续", "从任务树断点处续跑")
+        sm.log(run_id, "user", "act", reason="done", detail="用户恢复运行",
+               decision="resume_now", rationale="用户明确要求继续")
 
     # -- 取消 -----------------------------------------------------------
     def cancel(self, run_id):
@@ -78,6 +121,7 @@ class Orchestrator:
                           (ts, st["id"]))
                 db.emit(c, run_id, "review", f"{STAGE_LABEL[st['kind']]} 已批准",
                         note or "无意见", stage_id=st["id"])
+                self._finish_tasks(c, st, ts)
                 self._advance(c, run_id, st["seq"])
             else:
                 c.execute("UPDATE stages SET status='pending', updated_at=? WHERE id=?",
@@ -102,6 +146,11 @@ class Orchestrator:
             db.emit(c, run_id, "run", "运行成功", "所有阶段通过")
 
     def startup_reclaim(self):
+        """启动时由状态管理 agent 接管:观察、归因、决策,全部落进 lifecycle。"""
+        n_running, n_paused = sm.observe_startup(self)
+        self._startup_counts = (n_running, n_paused)
+        return n_running
+
         """启动时立刻回收上一个进程留下的 running 阶段。
 
         单 worker 部署里,进程刚起来时任何 ``running`` 必然是死状态——不必等租约
@@ -147,7 +196,9 @@ class Orchestrator:
                 "r.cancel_requested, r.fail_digest, r.status AS run_status "
                 "FROM stages s JOIN runs r ON r.id=s.run_id "
                 "WHERE s.status='pending' AND r.status IN ('queued','running') "
-                "AND r.cancel_requested=0 ORDER BY r.created_at, s.seq LIMIT 1").fetchone()
+                "AND r.cancel_requested=0 AND r.paused=0 "
+                "AND r.spent_usd < r.budget_usd "
+                "ORDER BY r.created_at, s.seq LIMIT 1").fetchone()
             if not row:
                 return None
             ts = db.now()
@@ -160,6 +211,15 @@ class Orchestrator:
             aid = db.new_id("att")
             c.execute("INSERT INTO attempts(id,run_id,stage_id,n,status,started_at) "
                       "VALUES(?,?,?,?,'running',?)", (aid, row["run_id"], row["id"], n, ts))
+            codes = planner.nodes_for_stage(
+                [{"code": t["code"], "kind": t["kind"], "parent": t["parent_id"]}
+                 for t in c.execute("SELECT code,kind,parent_id FROM tasks WHERE run_id=?",
+                                    (row["run_id"],)).fetchall()],
+                row["kind"])
+            if codes:
+                q = ",".join("?" * len(codes))
+                c.execute(f"UPDATE tasks SET status='running', updated_at=? WHERE run_id=? "
+                          f"AND code IN ({q})", [ts, row["run_id"]] + codes)
             db.emit(c, row["run_id"], "stage",
                     f"{STAGE_LABEL[row['kind']]} 开始(第 {n} 次尝试)", None,
                     stage_id=row["id"], attempt_id=aid)
@@ -179,8 +239,39 @@ class Orchestrator:
             else:
                 self._generate(st)
         except Exception as e:  # noqa: BLE001
-            self._fail_attempt(st, f"阶段异常:{e}")
+            self._handle_error(st, e)
         return True
+
+    def _handle_error(self, st, exc):
+        reason, detail, decision, rationale = sm.on_stage_error(self, st, exc)
+        ts = db.now()
+        with db.conn() as c:
+            c.execute("UPDATE attempts SET status='failed', ended_at=?, summary=? WHERE id=?",
+                      (ts, f"[{reason}] {detail}"[:500], st["attempt_id"]))
+            if decision == "give_up":
+                c.execute("UPDATE stages SET status='failed', lease_owner=NULL, "
+                          "lease_expires_at=NULL, updated_at=? WHERE id=?", (ts, st["id"]))
+                c.execute("UPDATE runs SET status='failed', error=?, updated_at=? WHERE id=?",
+                          (f"[{reason}] {detail}", ts, st["run_id"]))
+                db.emit(c, st["run_id"], "run", f"运行终止 · {sm.REASONS[reason]}", rationale,
+                        stage_id=st["id"])
+            elif decision == "wait_for_user":
+                c.execute("UPDATE stages SET status='pending', lease_owner=NULL, "
+                          "lease_expires_at=NULL, updated_at=? WHERE id=?", (ts, st["id"]))
+                c.execute("UPDATE runs SET status='running', paused=1, pause_reason=?, "
+                          "updated_at=? WHERE id=?", (detail, ts, st["run_id"]))
+                db.emit(c, st["run_id"], "lifecycle", "已暂停,等待用户继续", rationale,
+                        stage_id=st["id"])
+            else:
+                c.execute("UPDATE stages SET status='pending', lease_owner=NULL, "
+                          "lease_expires_at=NULL, updated_at=? WHERE id=?", (ts, st["id"]))
+                db.emit(c, st["run_id"], "lifecycle",
+                        f"自动恢复 · {sm.REASONS[reason]}",
+                        f"{rationale}({detail[:120]})", stage_id=st["id"])
+            # 任务树:把在途节点标成 paused,便于断点续跑
+            c.execute("UPDATE tasks SET status='paused', note=?, updated_at=? "
+                      "WHERE run_id=? AND status='running'",
+                      (f"{sm.REASONS[reason]}: {detail[:120]}", ts, st["run_id"]))
 
     def _fail_attempt(self, st, msg):
         ts = db.now()
@@ -246,7 +337,40 @@ class Orchestrator:
             else:
                 c.execute("UPDATE stages SET status='done', lease_owner=NULL, "
                           "lease_expires_at=NULL, updated_at=? WHERE id=?", (ts, st["id"]))
+                self._finish_tasks(c, st, ts)
                 self._advance(c, st["run_id"], st["seq"])
+
+    def _finish_tasks(self, c, st, ts):
+        rows = c.execute("SELECT code,kind,parent_id FROM tasks WHERE run_id=?",
+                         (st["run_id"],)).fetchall()
+        codes = planner.nodes_for_stage(
+            [{"code": r["code"], "kind": r["kind"], "parent": r["parent_id"]}
+             for r in rows], st["kind"])
+        if codes:
+            q = ",".join("?" * len(codes))
+            c.execute(f"UPDATE tasks SET status='done', updated_at=? WHERE run_id=? "
+                      f"AND code IN ({q})", [ts, st["run_id"]] + codes)
+        self._rollup_tasks(c, st["run_id"], ts)
+
+    def _rollup_tasks(self, c, run_id, ts):
+        """子节点全完成 → 父节点完成。自底向上,跑两轮足够(树最多三层)。"""
+        for _ in range(4):
+            changed = 0
+            parents = c.execute(
+                "SELECT DISTINCT parent_id FROM tasks WHERE run_id=? AND parent_id IS NOT NULL",
+                (run_id,)).fetchall()
+            for (pid,) in [(p[0],) for p in parents]:
+                kids = c.execute("SELECT status FROM tasks WHERE run_id=? AND parent_id=?",
+                                 (run_id, pid)).fetchall()
+                if kids and all(k[0] in ("done", "skipped") for k in kids):
+                    cur = c.execute("SELECT status FROM tasks WHERE run_id=? AND code=?",
+                                    (run_id, pid)).fetchone()
+                    if cur and cur[0] != "done":
+                        c.execute("UPDATE tasks SET status='done', updated_at=? "
+                                  "WHERE run_id=? AND code=?", (ts, run_id, pid))
+                        changed += 1
+            if not changed:
+                break
 
     def _save_artifacts(self, c, st, result):
         import hashlib
@@ -291,6 +415,7 @@ class Orchestrator:
                 db.emit(c, st["run_id"], "verify", "验证通过",
                         res["summary"], stage_id=st["id"], attempt_id=st["attempt_id"],
                         duration_ms=res["duration_ms"])
+                self._finish_tasks(c, st, ts)
                 self._advance(c, st["run_id"], st["seq"])
                 return
 

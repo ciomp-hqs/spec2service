@@ -89,6 +89,12 @@ class Handler(BaseHTTPRequestHandler):
             m = re.match(r"^/api/runs/([\w]+)/diff$", path)
             if m:
                 return self._json(200, diff(m.group(1), q))
+            m = re.match(r"^/api/runs/([\w]+)/tasks$", path)
+            if m:
+                return self._json(200, task_tree(m.group(1)))
+            m = re.match(r"^/api/runs/([\w]+)/lifecycle$", path)
+            if m:
+                return self._json(200, {"items": lifecycle(m.group(1))})
             return self._json(404, {"error": "not_found"})
         except LookupError as e:
             return self._json(404, {"error": str(e)})
@@ -116,6 +122,14 @@ class Handler(BaseHTTPRequestHandler):
                     rid = ORCH.create_run(spec, open(path_, encoding="utf-8").read(),
                                           float(body.get("budget") or 2.0))
                 return self._json(201, {"id": rid})
+            m = re.match(r"^/api/runs/([\w]+)/pause$", path)
+            if m:
+                ORCH.pause(m.group(1), detail=body.get("detail") or "用户主动暂停")
+                return self._json(200, {"ok": True})
+            m = re.match(r"^/api/runs/([\w]+)/resume$", path)
+            if m:
+                ORCH.resume(m.group(1))
+                return self._json(200, {"ok": True})
             m = re.match(r"^/api/runs/([\w]+)/cancel$", path)
             if m:
                 ORCH.cancel(m.group(1))
@@ -161,7 +175,8 @@ def summary(r):
         "current_stage": r["current_stage"], "engine": r["engine"],
         "spent_usd": round(r["spent_usd"], 4), "budget_usd": r["budget_usd"],
         "created_at": r["created_at"], "updated_at": r["updated_at"],
-        "escalations": r["escalations"],
+        "escalations": r["escalations"], "paused": r["paused"],
+        "pause_reason": r["pause_reason"],
     }
 
 
@@ -178,8 +193,11 @@ def run_detail(run_id):
             "SELECT * FROM reviews WHERE stage_id=? ORDER BY created_at DESC LIMIT 1",
             (s["id"],))
     events = db.all_("SELECT * FROM events WHERE run_id=? ORDER BY seq", (run_id,))
-    return {"run": summary(r) | {"error": r["error"], "spec_text": r["spec_text"]},
-            "stages": stages, "events": events}
+    return {"run": summary(r) | {"error": r["error"], "spec_text": r["spec_text"],
+                                 "paused": r["paused"], "pause_reason": r["pause_reason"]},
+            "stages": stages, "events": events,
+            "tasks": task_tree(run_id)["items"],
+            "lifecycle": lifecycle(run_id)}
 
 
 def artifact(run_id, q):
@@ -211,6 +229,34 @@ def diff(run_id, q):
                                         lineterm="", n=3))
     return {"stage": stage, "attempts": attempts, "old": pa, "new": pb, "unified": ud,
             "old_n": a, "new_n": b}
+
+
+def task_tree(run_id):
+    rows = db.all_("SELECT * FROM tasks WHERE run_id=? ORDER BY ordinal, code", (run_id,))
+    by_parent = {}
+    for r in rows:
+        by_parent.setdefault(r["parent_id"], []).append(r)
+    for r in rows:
+        r["children"] = [x["code"] for x in by_parent.get(r["code"], [])]
+    counts = {}
+    for r in rows:
+        counts[r["status"]] = counts.get(r["status"], 0) + 1
+    return {"items": rows, "counts": counts, "total": len(rows)}
+
+
+def lifecycle(run_id):
+    rows = db.all_("SELECT * FROM lifecycle WHERE run_id=? ORDER BY id", (run_id,))
+    for r in rows:
+        r["reason_label"] = {
+            "user_paused": "用户暂停", "network": "网络异常", "rate_limit": "上游限流",
+            "timeout": "执行超时", "crash": "进程崩溃", "budget": "预算耗尽",
+            "fatal": "不可恢复", "done": "正常结束",
+        }.get(r["reason"], r["reason"] or "")
+        r["decision_label"] = {
+            "resume_now": "立即重启", "resume_backoff": "退避后重启",
+            "wait_for_user": "等用户继续", "give_up": "终止",
+        }.get(r["decision"], r["decision"] or "")
+    return rows
 
 
 def main():

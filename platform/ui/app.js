@@ -6,6 +6,8 @@ const el = (tag, cls, text) => {
   return n;
 };
 const money = v => "$" + (Number(v) || 0).toFixed(3);
+const escapeHtml = t => String(t == null ? "" : t)
+  .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
 const STAGE_LABEL = { contract: "S1 契约", tests: "S2 测试", impl: "S3 实现", verify: "S4 验证" };
 const STAGE_STATE = {
@@ -15,6 +17,19 @@ const STAGE_STATE = {
 const RUN_STATE = {
   queued: "排队", running: "运行中", awaiting_review: "等待审核",
   verifying: "验证中", succeeded: "成功", failed: "失败", cancelled: "已取消",
+};
+const TASK_STATE = {
+  pending: "待办", running: "进行中", done: "完成",
+  failed: "失败", paused: "暂停", skipped: "跳过",
+};
+const REASON_LABEL = {
+  user_paused: "用户暂停", network: "网络异常", rate_limit: "上游限流",
+  timeout: "执行超时", crash: "进程崩溃", budget: "预算耗尽",
+  fatal: "不可恢复", done: "正常结束",
+};
+const DECISION_LABEL = {
+  resume_now: "立即重启", resume_backoff: "退避后重启",
+  wait_for_user: "等用户继续", give_up: "终止",
 };
 
 let currentId = null;
@@ -119,7 +134,28 @@ function renderDetail(d) {
   head.append(left);
 
   const acts = el("div", "actions");
-  if (["queued", "running", "awaiting_review"].includes(r.status)) {
+  const live = ["queued", "running", "awaiting_review"].includes(r.status);
+  if (r.paused) {
+    const rs = el("button", "primary", "继续");
+    rs.onclick = async () => {
+      rs.disabled = true;
+      await api(`/api/runs/${r.id}/resume`, { method: "POST", body: "{}" });
+      loadDetail(); loadRuns();
+    };
+    acts.append(rs);
+  } else if (live) {
+    const p = el("button", "ghost", "暂停");
+    p.onclick = async () => {
+      p.disabled = true;
+      await api(`/api/runs/${r.id}/pause`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ detail: "在界面上手动暂停" }),
+      });
+      loadDetail(); loadRuns();
+    };
+    acts.append(p);
+  }
+  if (live) {
     const c = el("button", "ghost", "取消运行");
     c.onclick = async () => {
       c.disabled = true;
@@ -130,6 +166,13 @@ function renderDetail(d) {
   }
   head.append(acts);
   root.append(head);
+
+  if (r.paused) {
+    const banner = el("div", "banner");
+    banner.innerHTML = `<b>已暂停</b> · ${escapeHtml(r.pause_reason || "用户主动暂停")}` +
+      `<span class="dim">　状态管理 agent 不会自动重启它,点「继续」才从任务树断点处续跑。</span>`;
+    root.append(banner);
+  }
 
   if (r.error) {
     const e = el("div", "err", r.error);
@@ -147,9 +190,35 @@ function renderDetail(d) {
       ? `第 ${tries} 次尝试 · ${s.attempts[tries - 1].status}`
       : "尚未开始";
     card.append(v);
+    if (tries) {
+      const hist = el("div", "hist");
+      for (const a of s.attempts) {
+        const i = el("span", "ai " + a.status);
+        i.title = `第 ${a.n} 次 · ${a.status}` +
+          (a.tokens_in ? ` · ${a.tokens_in}→${a.tokens_out} tok` : "") +
+          (a.cost_usd ? ` · ${money(a.cost_usd)}` : "") +
+          (a.summary ? "\n" + a.summary : "");
+        hist.append(i);
+      }
+      card.append(hist);
+    }
     strip.append(card);
   }
   root.append(strip);
+
+  // 运行信息
+  const kv = el("div", "kv panel");
+  const spentPct = Math.min(100, (r.spent_usd / Math.max(r.budget_usd, 0.001)) * 100);
+  kv.innerHTML =
+    `<dt>规格</dt><dd>${escapeHtml(r.spec)}</dd>` +
+    `<dt>引擎</dt><dd>${escapeHtml(r.engine)}${r.engine === "mock" ? " · demo 产物" : ""}</dd>` +
+    `<dt>创建</dt><dd>${escapeHtml(r.created_at)}</dd>` +
+    `<dt>预算</dt><dd>${money(r.spent_usd)} / ${money(r.budget_usd)}` +
+    `<div class="bar"><i style="width:${spentPct.toFixed(1)}%"></i></div></dd>` +
+    (d.tasks && d.tasks.length
+      ? `<dt>任务树</dt><dd>${d.tasks.filter(t => t.status === "done").length} / ${d.tasks.length} 节点完成</dd>`
+      : "");
+  root.append(kv);
 
   // 两栏
   const cols = el("div", "cols");
@@ -187,6 +256,70 @@ function renderDetail(d) {
   }
   cols.append(side);
   root.append(cols);
+
+  const bot = el("div", "botgrid");
+  bot.append(taskPanel(d));
+  bot.append(lifecyclePanel(d));
+  root.append(bot);
+}
+
+function taskPanel(d) {
+  const p = el("div", "panel");
+  const done = d.tasks.filter(t => t.status === "done").length;
+  p.append(el("h2", null, `任务树 · ${done}/${d.tasks.length} 完成`));
+  const box = el("div", "tree");
+  if (!d.tasks.length) { box.textContent = "还没有任务树。"; p.append(box); return p; }
+  const byCode = new Map(d.tasks.map(t => [t.code, t]));
+  for (const t of d.tasks) {
+    const root0 = !t.parent_id;
+    const row = el("div", "tn" + (root0 ? " root" : ""));
+    row.style.paddingLeft = root0 ? ".7rem" : "1.9rem";
+    row.append(el("span", "code", t.code));
+    const dot = el("span", "st " + t.status);
+    row.append(dot);
+    row.append(el("span", "ttl", t.title));
+    if (t.note) {
+      const n = el("span", "note", t.note);
+      n.title = t.note;
+      row.append(n);
+    }
+    row.append(el("span", "ts", TASK_STATE[t.status] || t.status));
+    box.append(row);
+  }
+  p.append(box);
+  return p;
+}
+
+function lifecyclePanel(d) {
+  const p = el("div", "panel");
+  p.append(el("h2", null, `状态管理日志 · ${d.lifecycle.length} 条`));
+  const box = el("div", "life");
+  if (!d.lifecycle.length) {
+    box.append(el("p", "dim", "还没有记录。系统启动接管未完成状态、或阶段出错时,这里会出现归因与决策。"));
+    p.append(box);
+    return p;
+  }
+  for (const r of d.lifecycle) {
+    const row = el("div", "lc");
+    row.append(el("span", "t", (r.ts || "").slice(11, 19)));
+    const body = el("div");
+    const head = el("div", "h");
+    head.append(el("span", "actor", r.actor));
+    if (r.reason) {
+      const b = el("span", "chip " + r.reason, REASON_LABEL[r.reason] || r.reason);
+      head.append(b);
+    }
+    if (r.decision) {
+      head.append(el("span", "dec " + r.decision, "→ " + (DECISION_LABEL[r.decision] || r.decision)));
+    }
+    body.append(head);
+    if (r.detail) body.append(el("div", "d", r.detail));
+    if (r.rationale) body.append(el("div", "rt", r.rationale));
+    row.append(body);
+    box.append(row);
+  }
+  p.append(box);
+  return p;
 }
 
 function reviewPanel(run, stage) {

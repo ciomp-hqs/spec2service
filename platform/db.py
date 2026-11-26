@@ -30,7 +30,10 @@ CREATE TABLE IF NOT EXISTS runs (
   engine          TEXT NOT NULL,
   fail_digest     TEXT,
   escalations     INTEGER NOT NULL DEFAULT 0,
-  error           TEXT
+  error           TEXT,
+  paused          INTEGER NOT NULL DEFAULT 0,
+  pause_reason    TEXT,
+  resume_from     TEXT
 );
 CREATE TABLE IF NOT EXISTS stages (
   id            TEXT PRIMARY KEY,
@@ -94,7 +97,35 @@ CREATE TABLE IF NOT EXISTS events (
   tokens_out  INTEGER,
   cost_usd    REAL
 );
+CREATE TABLE IF NOT EXISTS tasks (
+  id          TEXT PRIMARY KEY,
+  run_id      TEXT NOT NULL,
+  parent_id   TEXT,
+  code        TEXT NOT NULL,          -- a / b.1 / c.2
+  ordinal     INTEGER NOT NULL DEFAULT 0,
+  title       TEXT NOT NULL,
+  kind        TEXT NOT NULL,          -- infra|endpoint|rule|verify
+  ref         TEXT,                   -- 对应的端点或规则标识
+  status      TEXT NOT NULL,          -- pending|running|done|failed|paused|skipped
+  note        TEXT,
+  stage_id    TEXT,
+  updated_at  TEXT NOT NULL,
+  UNIQUE(run_id, code)
+);
+CREATE TABLE IF NOT EXISTS lifecycle (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  run_id      TEXT NOT NULL,
+  ts          TEXT NOT NULL,
+  actor       TEXT NOT NULL,          -- statemgr|classifier|user|system
+  kind        TEXT NOT NULL,          -- observe|classify|decide|act|resume
+  reason      TEXT,                   -- user_paused|network|rate_limit|crash|budget|timeout|fatal|done
+  detail      TEXT,
+  decision    TEXT,                   -- resume_now|resume_backoff|wait_for_user|give_up|none
+  rationale   TEXT
+);
 CREATE INDEX IF NOT EXISTS ix_events_run ON events(run_id, seq);
+CREATE INDEX IF NOT EXISTS ix_tasks_run ON tasks(run_id, ordinal);
+CREATE INDEX IF NOT EXISTS ix_life_run ON lifecycle(run_id, id);
 CREATE INDEX IF NOT EXISTS ix_stages_run ON stages(run_id, seq);
 CREATE INDEX IF NOT EXISTS ix_attempts_stage ON attempts(stage_id, n);
 """
