@@ -2,7 +2,11 @@ __pycache__/
 *.pyc
 .venv/
 runs/
+runs_archive_*/
 *.sqlite3
+*.sqlite3-wal
+*.sqlite3-shm
 .DS_Store
 .env
 *.key
+platform/peek_out.txt

@@ -20,25 +20,74 @@ cd platform && ../.venv/bin/python server.py --port 8077
 python3 -m venv .venv && .venv/bin/pip install pytest
 ```
 
-## 配好模型
+## 配置 DeepSeek API Key
 
-界面上点右上角 **⚙ 设置**,填入 DeepSeek API Key 即可——key 只存在本机数据库,
-接口只回掩码。
+系统需要一个模型 key 才能跑真实阶段。**两种方式任选**,推荐第一种。
 
-也可以用环境变量(写在仓库根的 `.env`,该文件已被 gitignore):
+### 方式一:在界面里填(推荐)
+
+1. 启动服务,浏览器打开 <http://127.0.0.1:8077>
+2. 点右上角的 **⚙** 按钮
+3. 在「DeepSeek API Key」里粘贴你的 key,形如 `sk-xxxxxxxx`
+4. 顺便确认三个阶段的模型,保存
+
+保存后立即生效,**不用重启服务**。key 存在本机数据库里,刷新页面后输入框是空的,
+只有一行掩码提示(例如 `sk-abc…2345`)——接口永远不会把明文回传给浏览器。
+
+第一次填之前,设置面板会显示「还没有配置 key」;此时发起运行,阶段会失败并提示
+「没有配置 DeepSeek API Key:请点右上角 ⚙ 设置填入」。
+
+### 方式二:用环境变量
+
+在仓库根建一个 `.env` 文件:
 
 ```bash
-DEEPSEEK_API_KEY=sk-...
+DEEPSEEK_API_KEY=sk-xxxxxxxx
 PLATFORM_ENGINE=deepseek
 ```
 
-按阶段选模型,实现阶段默认用更强的:
+`.env` 已经在 `.gitignore` 里,**不会被提交**。用这种方式时,设置面板会显示
+「目前来自 .env 文件」;若同时在界面里填了 key,以数据库里的为准。
+
+### 按阶段选模型
+
+实现阶段最吃能力,默认单独用更强的模型:
+
+| 阶段 | 默认模型 | 说明 |
+|---|---|---|
+| S1 契约 | `deepseek-flash` | 文本抽取,flash 足够 |
+| S2 测试 | `deepseek-flash` | 契约已在上下文里,不需要更强 |
+| S3 实现 | `deepseek-v4-pro` | 要读骨架、写代码、起服务、跑测试 |
+
+三处都可以在界面设置里改,也可以用环境变量覆盖:
 
 ```bash
 DEEPSEEK_MODEL_CONTRACT=deepseek-flash
 DEEPSEEK_MODEL_TESTS=deepseek-flash
 DEEPSEEK_MODEL_IMPL=deepseek-v4-pro
 ```
+
+### 关于 key 的安全性
+
+- key 只存在本机 `platform.sqlite3` 的 `settings` 表里,或你本地的 `.env`
+- 读设置的接口只返回掩码,明文不出服务端
+- `.env`、`*.key`、`*.sqlite3` 都在 `.gitignore` 里
+- 仓库里没有任何 key,提交前可以用这条命令自查:
+
+```bash
+git log --all -p | grep -c "sk-"     # 应为 0
+```
+
+### 不配 key 也能看流程
+
+如果只想看流水线跑起来,把引擎切到演示模式:
+
+```bash
+PLATFORM_ENGINE=mock ../.venv/bin/python server.py --port 8077
+```
+
+演示引擎不走模型,产物由模板生成,但事件流、审核关卡、任务树、升级链全部真实。
+界面上会标 `demo 引擎`。
 
 ## 怎么输入一份新规格
 
