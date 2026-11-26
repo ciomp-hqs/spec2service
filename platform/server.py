@@ -11,6 +11,7 @@ import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import db
+import planner
 from orchestrator import Orchestrator, STAGE_LABEL
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -77,6 +78,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._static(path[len("/static/"):])
             if path == "/api/specs":
                 return self._json(200, {"items": list_specs()})
+            if path == "/api/conventions":
+                return self._json(200, conventions())
             if path == "/api/overview":
                 return self._json(200, overview())
             if path == "/api/runs":
@@ -110,6 +113,8 @@ class Handler(BaseHTTPRequestHandler):
         if body is None:
             return self._json(400, {"error": "invalid_json"})
         try:
+            if path == "/api/conventions":
+                return self._json(200, conventions())
             if path == "/api/overview":
                 return self._json(200, overview())
             if path == "/api/runs":
@@ -199,6 +204,7 @@ def run_detail(run_id):
     events = db.all_("SELECT * FROM events WHERE run_id=? ORDER BY seq", (run_id,))
     return {"run": summary(r) | {"error": r["error"], "spec_text": r["spec_text"],
                                  "paused": r["paused"], "pause_reason": r["pause_reason"]},
+            "brief": brief(r["spec_text"], r),
             "stages": stages, "events": events,
             "tasks": task_tree(run_id)["items"],
             "lifecycle": lifecycle(run_id),
@@ -238,6 +244,30 @@ def diff(run_id, q):
 
 REASON_KEYS = ["user_paused", "network", "rate_limit", "crash",
                "timeout", "budget", "fatal", "done"]
+
+
+def conventions():
+    """通用约定:每份规格都用同一份,是"基础要求"的固定部分。"""
+    p = os.path.join(HERE, "..", "given", "CONVENTIONS.md")
+    try:
+        text = open(p, encoding="utf-8").read()
+    except OSError:
+        return {"text": "", "sections": []}
+    sections = [ln[3:].strip() for ln in text.splitlines() if ln.startswith("## ")]
+    return {"text": text, "sections": sections}
+
+
+def brief(spec_text, run):
+    """任务书与基础要求:规格本身解析出来的声明。"""
+    endpoints, resources, roles = planner.parse_spec(spec_text or "")
+    return {
+        "roles": roles,
+        "resources": resources,
+        "endpoints": endpoints,
+        "endpoint_count": len(endpoints),
+        "budget_usd": run["budget_usd"],
+        "engine": run["engine"],
+    }
 
 
 def overview():

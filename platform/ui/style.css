@@ -328,3 +328,38 @@ select.btn::-ms-expand{display:none}
 .scroll::-webkit-scrollbar-thumb:hover,.tl::-webkit-scrollbar-thumb:hover{background:rgba(128,128,128,.55);
   background-clip:content-box;border:2px solid transparent}
 .scroll::-webkit-scrollbar-track,.tl::-webkit-scrollbar-track{background:transparent}
+
+/* ---------- 任务书 Markdown ---------- */
+.doc{padding:.2rem .95rem .8rem;max-height:30rem;overflow-y:auto}
+.md{font-size:.82rem;line-height:1.62}
+.md h2{font-size:.98rem;font-weight:600;margin:.85rem 0 .35rem;letter-spacing:-.01em}
+.md h3{font-size:.86rem;font-weight:600;margin:.75rem 0 .3rem;padding-top:.5rem;
+  border-top:.5px solid var(--sep)}
+.md h4{font-size:.8rem;font-weight:600;margin:.55rem 0 .25rem;color:var(--text-2)}
+.md p{margin:.25rem 0 .45rem}
+.md ul{margin:.2rem 0 .5rem;padding-left:1.15rem}
+.md li{margin:.12rem 0}
+.md code{font-family:var(--mono);font-size:.76rem;background:var(--fill);
+  border-radius:4px;padding:.05rem .28rem}
+.md pre{font-family:var(--mono);font-size:.72rem;background:var(--panel-2);
+  border-radius:6px;padding:.5rem .6rem;overflow:auto;line-height:1.5;margin:.4rem 0}
+
+/* ---------- 基础要求 ---------- */
+.facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(9rem,1fr));
+  gap:.55rem;padding:.2rem .85rem .8rem}
+.fact{background:var(--panel-2);border-radius:8px;padding:.5rem .6rem}
+.fact .fk{font-size:.68rem;color:var(--text-3);font-weight:500}
+.fact .fv{font-size:.82rem;font-weight:600;margin-top:.1rem;word-break:break-word}
+.fact .fn{font-size:.66rem;color:var(--text-3);margin-top:.1rem}
+.conv{padding:.2rem .85rem .7rem;display:grid;grid-template-columns:repeat(auto-fit,minmax(13rem,1fr));
+  gap:.1rem .9rem}
+.cvrow{display:flex;align-items:center;gap:.4rem;font-size:.76rem;padding:.12rem 0}
+.cvdot{width:.3rem;height:.3rem;border-radius:50%;background:var(--green);flex:none}
+.cvtx{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+/* ---------- 侧边栏子层级 ---------- */
+.sb-item.sub{padding-left:1.6rem;font-size:.76rem;color:var(--text-2)}
+.sb-item.sub .name{font-size:.76rem}
+.sb-leaf{font-size:.66rem;color:var(--text-3);width:.8rem;text-align:center}
+.sb-item.on2{background:var(--accent-soft);color:var(--accent)}
+.sb-item.on2 .sb-leaf{color:var(--accent)}

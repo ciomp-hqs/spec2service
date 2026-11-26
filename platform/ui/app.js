@@ -5,7 +5,7 @@ const $ = (s, r = document) => r.querySelector(s);
 const el = (t, c, x) => { const n = document.createElement(t); if (c) n.className = c;
   if (x != null) n.textContent = x; return n; };
 const money = v => "$" + (Number(v) || 0).toFixed(3);
-const esc = t => String(t ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+const esc = t => String(t == null ? "" : t).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
 const RUN_STATE = { queued:"排队", running:"运行中", awaiting_review:"等待审核",
   verifying:"验证中", succeeded:"成功", failed:"失败", cancelled:"已取消" };
@@ -47,14 +47,19 @@ let busy = 0;
 
 function parseRoute() {
   const h = location.hash || "#/";
-  const m = h.match(/^#\/run\/(\w+)(?:\/stage\/(\d+))?/);
-  if (m) return { level: m[2] ? "stage" : "run", run: m[1], seq: m[2] ? +m[2] : null };
+  let m = h.match(/^#\/run\/(\w+)\/stage\/(\d+)/);
+  if (m) return { level: "stage", run: m[1], seq: +m[2] };
+  m = h.match(/^#\/run\/(\w+)\/workspace/);
+  if (m) return { level: "workspace", run: m[1] };
+  m = h.match(/^#\/run\/(\w+)/);
+  if (m) return { level: "brief", run: m[1] };
   return { level: "global" };
 }
 
 /* ---------- 侧边栏 ---------- */
 function renderSidebar() {
-  const s = runList.map(r => `${r.id}:${r.status}:${r.paused}`).join("|");
+  const s = route.level + ":" + (route.run || "") + "|" +
+    runList.map(r => `${r.id}:${r.status}:${r.paused}`).join("|");
   if (s === sigSide) return;
   sigSide = s;
   const box = $("#sidebar");
@@ -75,6 +80,18 @@ function renderSidebar() {
     it.append(el("span", "sb-sub", money(r.spent_usd)));
     it.onclick = () => { location.hash = "#/run/" + r.id; };
     box.append(it);
+    if (on) {
+      for (const [label, hash, lv] of [
+        ["任务书", `#/run/${r.id}`, "brief"],
+        ["workspace", `#/run/${r.id}/workspace`, "workspace"],
+      ]) {
+        const sub = el("div", "sb-item sub" + (route.level === lv ? " on2" : ""));
+        sub.append(el("span", "sb-leaf", lv === "brief" ? "▤" : "▦"));
+        sub.append(el("span", "name", label));
+        sub.onclick = (ev) => { ev.stopPropagation(); location.hash = hash; };
+        box.append(sub);
+      }
+    }
   }
 }
 
@@ -233,8 +250,161 @@ async function renderGlobal() {
   sc.scrollTop = keep;
 }
 
-/* ---------- 二级:运行 ---------- */
-async function renderRun() {
+/* ---------- 二级:任务书 ---------- */
+function inlineMd(t) {
+  let h = esc(t);
+  h = h.replace(/`([^`]+)`/g, '<code>$1</code>');
+  h = h.replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>');
+  return h;
+}
+function renderMd(src) {
+  const root = el("div", "md");
+  const lines = (src || "").split("\n");
+  let i = 0;
+  while (i < lines.length) {
+    const ln = lines[i];
+    if (/^```/.test(ln)) {
+      const buf = []; i++;
+      while (i < lines.length && !/^```/.test(lines[i])) { buf.push(lines[i]); i++; }
+      i++;
+      const pre = document.createElement("pre");
+      pre.textContent = buf.join("\n");
+      root.append(pre);
+      continue;
+    }
+    let m = ln.match(/^(#{1,4})\s+(.*)$/);
+    if (m) {
+      const lv = m[1].length;
+      const h = document.createElement(lv === 1 ? "h2" : lv === 2 ? "h3" : "h4");
+      h.innerHTML = inlineMd(m[2]);
+      root.append(h); i++; continue;
+    }
+    if (/^\s*[-*]\s+/.test(ln)) {
+      const ul = document.createElement("ul");
+      while (i < lines.length && /^\s*[-*]\s+/.test(lines[i])) {
+        const li = document.createElement("li");
+        li.innerHTML = inlineMd(lines[i].replace(/^\s*[-*]\s+/, ""));
+        ul.append(li); i++;
+      }
+      root.append(ul); continue;
+    }
+    if (!ln.trim()) { i++; continue; }
+    const p2 = document.createElement("p");
+    p2.innerHTML = inlineMd(ln);
+    root.append(p2); i++;
+  }
+  return root;
+}
+
+async function renderBrief() {
+  const [d, conv] = await Promise.all([
+    api("/api/runs/" + route.run),
+    api("/api/conventions").catch(() => ({ sections: [] })),
+  ]);
+  const r = d.run, b = d.brief || {};
+  const sig = JSON.stringify(["brief", r.status, r.paused, (r.spec_text || "").length,
+    d.tasks.map(t => t.status).join()]);
+  if (sig === sigMain) { renderSidebar(); return; }
+  sigMain = sig;
+
+  const live = ["queued", "running", "awaiting_review"].includes(r.status);
+  const nodes = [
+    el("div", "tb-title", r.spec),
+    el("span", "tb-sub", RUN_STATE[r.status] + (r.paused ? " · 已暂停" : "")),
+    el("span", "spacer"),
+  ];
+  const grp = el("div", "btn-group");
+  const go = el("a", "btn primary", "进入 workspace →");
+  go.href = `#/run/${r.id}/workspace`;
+  grp.append(go);
+  if (r.paused) {
+    const x = el("button", "btn", "继续");
+    x.onclick = () => act(`/api/runs/${r.id}/resume`, x);
+    grp.append(x);
+  } else if (live) {
+    const x = el("button", "btn", "暂停");
+    x.onclick = () => act(`/api/runs/${r.id}/pause`, x, { detail: "在界面上手动暂停" });
+    grp.append(x);
+  }
+  if (live) {
+    const x = el("button", "btn danger", "取消");
+    x.onclick = () => act(`/api/runs/${r.id}/cancel`, x);
+    grp.append(x);
+  }
+  nodes.push(grp);
+  setToolbar(nodes);
+  renderSidebar();
+
+  const sc = $("#scroll"), keep = sc.scrollTop;
+  sc.innerHTML = "";
+  const w = el("div", "wrap");
+
+  if (r.paused) {
+    const bn = el("div", "banner");
+    bn.innerHTML = `<b>已暂停</b> · ${esc(r.pause_reason || "用户主动暂停")}` +
+      `<span class="dim">　状态管理 agent 不会自动重启它。</span>`;
+    w.append(bn);
+  }
+
+  /* 任务书 */
+  const docBox = el("div", "doc");
+  docBox.append(renderMd(r.spec_text || "(没有读到规格正文)"));
+  w.append(card("任务书 · " + r.spec, `${(r.spec_text || "").length} 字符`, docBox));
+
+  /* 基础要求 */
+  const g = el("div", "facts");
+  const fact = (k, v, n) => {
+    const c = el("div", "fact");
+    c.append(el("div", "fk", k));
+    c.append(el("div", "fv", v));
+    if (n) c.append(el("div", "fn", n));
+    return c;
+  };
+  g.append(fact("角色", (b.roles || []).join(" · ") || "—",
+    (b.roles || []).length ? "默认 " + b.roles[0] : "规格未声明"));
+  g.append(fact("端点", String(b.endpoint_count || 0), "按路径分组进任务树"));
+  g.append(fact("资源", (b.resources || []).join(" · ") || "—", "从规格标题解析"));
+  g.append(fact("引擎", b.engine || "—", b.engine === "mock" ? "demo 产物" : ""));
+  g.append(fact("预算", money(b.budget_usd), "超出即终止"));
+  w.append(card("基础要求 · 本规格声明", null, g));
+
+  /* 端点清单 */
+  const eps = el("div", "rows");
+  const hd = el("div", "row head");
+  hd.style.gridTemplateColumns = "4.5rem 1fr 1fr";
+  for (const c of ["方法", "路径", "说明"]) hd.append(el("span", "cell", c));
+  eps.append(hd);
+  for (const e of (b.endpoints || [])) {
+    const row = el("div", "row");
+    row.style.gridTemplateColumns = "4.5rem 1fr 1fr";
+    row.append(el("span", "cell mono", e.method));
+    row.append(el("span", "cell mono", e.path));
+    row.append(el("span", "cell wrap", e.title || "—"));
+    eps.append(row);
+  }
+  if (!(b.endpoints || []).length) eps.append(el("div", "empty", "没有解析到端点"));
+  w.append(card("端点清单", `${(b.endpoints || []).length} 个`, eps));
+
+  /* 通用约定 —— 每份规格都一样 */
+  const cv = el("div", "conv");
+  for (const sec of (conv.sections || [])) {
+    const row = el("div", "cvrow");
+    row.append(el("span", "cvdot"));
+    row.append(el("span", "cvtx", sec));
+    cv.append(row);
+  }
+  if (!(conv.sections || []).length) cv.append(el("div", "empty", "读不到 CONVENTIONS.md"));
+  w.append(card("基础要求 · 通用约定(CONVENTIONS.md)", `${(conv.sections || []).length} 节`, cv));
+
+  /* 任务树 —— 读规格时生成的计划 */
+  w.append(taskCard(d));
+
+  sc.append(w);
+  sc.scrollTop = keep;
+}
+
+/* ---------- 三级:workspace(执行) ---------- */
+async function renderWorkspace() {
   const d = await api("/api/runs/" + route.run);
   runList = runList.length ? runList : [];
   const r = d.run;
@@ -245,8 +415,11 @@ async function renderRun() {
   sigMain = sig;
 
   const live = ["queued", "running", "awaiting_review"].includes(r.status);
+  const back = el("a", "btn", "‹ 任务书");
+  back.href = `#/run/${r.id}`;
   const nodes = [
-    el("div", "tb-title", r.spec),
+    back,
+    el("div", "tb-title", r.spec + " · workspace"),
     el("span", "tb-sub", RUN_STATE[r.status] + (r.paused ? " · 已暂停" : "")),
     el("span", "spacer"),
   ];
@@ -309,10 +482,7 @@ async function renderRun() {
   cols.append(side);
   w.append(cols);
 
-  const bot = el("div", "botgrid");
-  bot.append(taskCard(d));
-  bot.append(lifecycleCard(d.lifecycle, "本运行生命周期", false));
-  w.append(bot);
+  w.append(lifecycleCard(d.lifecycle, "本运行生命周期", false));
 
   sc.append(w);
   sc.scrollTop = keep;
@@ -334,7 +504,7 @@ function taskCard(d) {
     r.append(el("span", "st-txt", TASK_STATE[t.status] || t.status));
     box.append(r);
   }
-  return card("任务树", `${done}/${d.tasks.length} 完成`, box);
+  return card("任务树 · 读规格时生成的计划", `${done}/${d.tasks.length} 完成`, box);
 }
 
 /* ---------- 三级:阶段 ---------- */
@@ -350,8 +520,8 @@ async function renderStage() {
 
   if (!st) { $("#scroll").innerHTML = '<div class="err">阶段不存在</div>'; return; }
 
-  const back = el("a", "btn", "‹ 返回");
-  back.href = `#/run/${r.id}`;
+  const back = el("a", "btn", "‹ workspace");
+  back.href = `#/run/${r.id}/workspace`;
   setToolbar([
     back,
     el("div", "tb-title", st.label),
@@ -421,7 +591,7 @@ async function renderStage() {
 function pretty(t) {
   if (!t) return "";
   try { const s = JSON.stringify(JSON.parse(t), null, 2); return s.length > 4000 ? s.slice(0, 4000) + "\n…" : s; }
-  catch { return t.length > 4000 ? t.slice(0, 4000) + "\n…" : t; }
+  catch (e) { return t.length > 4000 ? t.slice(0, 4000) + "\n…" : t; }
 }
 
 /* ---------- 审核 / 产物 ---------- */
@@ -511,7 +681,8 @@ async function refresh(force) {
   if (force) live.classList.add("busy");   // 只有用户动作才指示,轮询静默
   try {
     if (route.level === "global") await renderGlobal();
-    else if (route.level === "run") await renderRun();
+    else if (route.level === "brief") await renderBrief();
+    else if (route.level === "workspace") await renderWorkspace();
     else await renderStage();
   } catch (e) {
     if (force) $("#scroll").innerHTML = `<div class="err">${esc(e.message)}</div>`;
@@ -521,7 +692,7 @@ async function refresh(force) {
 async function poll() {
   if (typing()) return;          // 正在输入时不打扰
   route = parseRoute();
-  try { const l = await api("/api/runs"); runList = l.items; renderSidebar(); } catch {}
+  try { const l = await api("/api/runs"); runList = l.items; renderSidebar(); } catch (e) {}
   await refresh(false);
 }
 
@@ -535,7 +706,7 @@ async function loadSpecs() {
       for (const s of items) { const o = el("option", null, s.name); o.value = s.name; sel.append(o); }
     }
     window.__specs = items;
-  } catch {}
+  } catch (e) {}
 }
 
 window.addEventListener("hashchange", () => refresh(true));
