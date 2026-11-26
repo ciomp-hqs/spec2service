@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Spec → Service 平台</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand">
+    <span class="mark">S→S</span>
+    <span class="name">Spec → Service</span>
+    <span class="eng" id="eng">—</span>
+  </div>
+  <div class="newrun">
+    <select id="spec" aria-label="选择规格"></select>
+    <button id="create" class="primary">新建运行</button>
+    <button id="paste" class="ghost" title="吃进一份没见过的规格">粘贴规格…</button>
+  </div>
+</header>
+
+<main class="layout">
+  <aside class="runs" id="runs" aria-label="运行列表"></aside>
+  <section class="detail" id="detail">
+    <div class="empty">
+      <p>左边选一个运行,或者用上面的规格新建一个。</p>
+      <p class="dim">整条流水线是 契约 → 测试 → 实现 → 验证,前两个阶段会停下来等人审核。</p>
+    </div>
+  </section>
+</main>
+
+<dialog id="pasteDlg" class="dlg">
+  <form method="dialog">
+    <h2>粘贴一份规格</h2>
+    <p class="dim">评审时会现场给一份没见过的规格。它遵守同一份 CONVENTIONS.md,直接贴进来即可。</p>
+    <label for="pname">规格名</label>
+    <input id="pname" value="unknown-spec" spellcheck="false">
+    <label for="ptext">规格正文(Markdown)</label>
+    <textarea id="ptext" spellcheck="false" placeholder="# 业务规格:…&#10;&#10;本服务遵守 CONVENTIONS.md。"></textarea>
+    <div class="actions">
+      <button type="button" id="pcancel" class="ghost">取消</button>
+      <button type="button" id="psubmit" class="primary">开始运行</button>
+    </div>
+  </form>
+</dialog>
+
+<template id="tpl-run-row">
+  <button class="row">
+    <span class="st"></span>
+    <span class="spec"></span>
+    <span class="stage"></span>
+    <span class="cost"></span>
+  </button>
+</template>
+
+<script src="/static/app.js"></script>
+</body>
+</html>

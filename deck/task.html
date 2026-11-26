@@ -1,0 +1,622 @@
+<title>Spec → Service 答辩底稿</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: 全屏单页翻页式,底部控制条,讲述线索为浮层面板 */
+:root{
+  --bg:#F2F5F7; --surface:#FFFFFF; --surface-2:#E8EDF1; --line:#CBD6DE;
+  --fg:#16222C; --fg-dim:#566875;
+  --accent:#1F6B8C; --accent-soft:#DCEAF1;
+  --warn:#8E5B14;
+  --sans:'IBM Plex Sans','PingFang SC','Hiragino Sans GB','Microsoft YaHei',sans-serif;
+  --mono:'JetBrains Mono','SF Mono',Menlo,Consolas,monospace;
+  --barh:3.25rem;
+  --gut:max(1.25rem,env(safe-area-inset-left,0px));
+  --gutr:max(1.25rem,env(safe-area-inset-right,0px));
+}
+@media (prefers-color-scheme:dark){
+  :root:not([data-theme="light"]){
+    --bg:#0F151B; --surface:#171F27; --surface-2:#1E2832; --line:#2E3C47;
+    --fg:#DFE7ED; --fg-dim:#94A5B2;
+    --accent:#6CB4D4; --accent-soft:#143240; --warn:#D5A056;
+    color-scheme:dark;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#0F151B; --surface:#171F27; --surface-2:#1E2832; --line:#2E3C47;
+  --fg:#DFE7ED; --fg-dim:#94A5B2;
+  --accent:#6CB4D4; --accent-soft:#143240; --warn:#D5A056;
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{background:var(--bg);color:var(--fg);font-family:var(--sans);line-height:1.6;margin:0;overflow:hidden}
+code{font-family:var(--mono);font-size:.86em;background:var(--surface-2);padding:.1rem .3rem;border-radius:3px}
+
+.deck{height:100%}
+/* 关键:.slide 自己是 display:flex,作者样式会盖掉 UA 的 [hidden]{display:none},
+   导致所有页同时渲染、翻页看起来没反应。必须显式声明 hidden 的显示规则。 */
+[hidden]{display:none!important}
+.slide{height:100%;overflow-y:auto;display:flex;flex-direction:column;justify-content:center;
+  padding-left:var(--gut);padding-right:var(--gutr);
+  padding-top:1.5rem;padding-bottom:calc(var(--barh) + env(safe-area-inset-bottom,0px) + 1rem)}
+.inner{width:100%;max-width:58rem;margin:0 auto}
+@media (prefers-reduced-motion:no-preference){
+  .slide:not([hidden]) .inner{animation:in .28s ease-out both}
+  @keyframes in{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+}
+
+.eyebrow{font-family:var(--mono);font-size:clamp(.7rem,1.6vw,.8rem);letter-spacing:.09em;
+  text-transform:uppercase;color:var(--accent);margin:0 0 1rem}
+h1{font-size:clamp(2.4rem,8vw,4.75rem);font-weight:600;line-height:1.08;letter-spacing:-.02em;margin:0 0 1.25rem}
+h2{font-size:clamp(1.5rem,4.4vw,2.5rem);font-weight:600;line-height:1.2;letter-spacing:-.015em;
+  margin:0 0 1rem;text-wrap:balance}
+.sub{font-size:clamp(1rem,2.4vw,1.4rem);color:var(--fg-dim);max-width:34ch;margin:0}
+.lead{font-size:clamp(1rem,2.1vw,1.25rem);max-width:54ch;margin:0 0 1.5rem}
+.lead strong{font-weight:600;color:var(--accent)}
+.hint{font-family:var(--mono);font-size:.78rem;color:var(--fg-dim);margin:2.5rem 0 0}
+.hint kbd{font-family:var(--mono);border:1px solid var(--line);border-radius:3px;padding:.05rem .3rem;font-size:.95em}
+
+.figbox{overflow-x:auto;background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:1rem}
+.figbox svg{display:block;min-width:600px;width:100%;height:auto;color:var(--fg-dim)}
+
+.facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(14rem,1fr));gap:1rem}
+.fact{min-width:0;background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:1.1rem 1.15rem}
+.fact h3{font-family:var(--mono);font-size:.74rem;letter-spacing:.07em;text-transform:uppercase;
+  color:var(--fg-dim);font-weight:500;margin:0 0 .55rem}
+.fact p{margin:0;font-size:clamp(.9rem,1.7vw,1rem);line-height:1.55}
+.fact b{color:var(--warn);font-weight:600}
+
+.caps{display:grid;grid-template-columns:repeat(auto-fit,minmax(17rem,1fr));gap:.85rem 1.75rem}
+.cap{display:grid;grid-template-columns:1.6rem 1fr;gap:0 .7rem;min-width:0}
+.cap-n{font-family:var(--mono);font-size:clamp(.95rem,1.9vw,1.1rem);font-weight:500;color:var(--accent);line-height:1.5}
+.cap-b{min-width:0}
+.cap-b h3{font-size:clamp(1rem,2vw,1.15rem);font-weight:600;margin:0 0 .15rem}
+.cap-b p{margin:0;font-size:clamp(.85rem,1.6vw,.97rem);line-height:1.5;color:var(--fg-dim)}
+
+dl.sched{display:grid;grid-template-columns:auto 1fr;gap:.85rem 1.5rem;margin:0;
+  font-size:clamp(.9rem,1.8vw,1.08rem)}
+dl.sched dt{font-family:var(--mono);font-size:.85em;color:var(--accent);white-space:nowrap;padding-top:.2rem}
+dl.sched dd{margin:0;min-width:0}
+@media (max-width:34rem){
+  dl.sched{grid-template-columns:1fr;gap:.15rem}
+  dl.sched dd{margin-bottom:.8rem}
+}
+
+.note{position:fixed;left:0;right:0;bottom:calc(var(--barh) + env(safe-area-inset-bottom,0px));
+  display:none;background:var(--accent-soft);border-top:2px solid var(--accent);
+  max-height:46%;overflow-y:auto;z-index:5}
+body.notes-on .note{display:block}
+.note-in{padding:1rem var(--gutr) 1.15rem var(--gut);max-width:58rem;margin:0 auto}
+.note h4{font-family:var(--mono);font-size:.72rem;letter-spacing:.08em;text-transform:uppercase;
+  color:var(--accent);font-weight:500;margin:0 0 .45rem}
+.note p{margin:0;font-size:clamp(.88rem,1.7vw,1rem);line-height:1.65}
+
+.bar{position:fixed;left:0;right:0;bottom:0;z-index:10;background:var(--surface);
+  border-top:1px solid var(--line);
+  padding-left:var(--gut);padding-right:var(--gutr);
+  padding-bottom:env(safe-area-inset-bottom,0px);
+  display:flex;align-items:center;gap:.5rem;height:calc(var(--barh) + env(safe-area-inset-bottom,0px))}
+.prog{position:absolute;left:0;top:-1px;height:2px;background:var(--accent);transition:width .22s ease}
+.bar button{font-family:var(--sans);font-size:.85rem;color:var(--fg);background:transparent;
+  border:1px solid var(--line);border-radius:5px;padding:.3rem .6rem;cursor:pointer;line-height:1.4}
+.bar button:hover{border-color:var(--accent);color:var(--accent)}
+.bar button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.bar button[aria-pressed="true"]{background:var(--accent-soft);border-color:var(--accent);color:var(--accent)}
+#cnt{font-family:var(--mono);font-size:.82rem;color:var(--fg-dim);min-width:4.5rem;text-align:center;
+  font-variant-numeric:tabular-nums}
+.spacer{flex:1}
+@media (max-width:30rem){ #fs{display:none} }
+
+/* --- 架构页组件 --- */
+.two{display:grid;grid-template-columns:1fr 1fr;gap:1.4rem 2rem;align-items:start}
+@media (max-width:46rem){.two{grid-template-columns:1fr}}
+.sub-h{font-family:var(--mono);font-size:.72rem;letter-spacing:.07em;text-transform:uppercase;
+  color:var(--accent);font-weight:500;margin:0 0 .5rem}
+.sub-h + ul{margin-bottom:1.1rem}
+ul.tight{margin:0;padding-left:1.05rem}
+ul.tight li{font-size:clamp(.84rem,1.65vw,.97rem);line-height:1.5;margin-bottom:.4rem}
+ul.tight li b{font-weight:600}
+.tblwrap{overflow-x:auto}
+table.m{width:100%;border-collapse:collapse;font-size:clamp(.76rem,1.55vw,.9rem)}
+table.m th,table.m td{text-align:left;padding:.42rem .6rem;border-bottom:1px solid var(--line);vertical-align:top}
+table.m th{font-family:var(--mono);font-size:.7rem;letter-spacing:.06em;text-transform:uppercase;
+  color:var(--fg-dim);font-weight:500;white-space:nowrap}
+table.m td:first-child{font-family:var(--mono);font-size:.92em;color:var(--accent);white-space:nowrap}
+table.m td.k{font-family:var(--sans);white-space:normal;color:var(--fg)}
+.tiers{display:flex;flex-direction:column;gap:0;margin-top:.4rem}
+.tier{display:grid;grid-template-columns:5.2rem 1fr;gap:0 1rem;align-items:baseline;
+  padding:.85rem 0;border-top:1px solid var(--line);font-size:clamp(.88rem,1.75vw,1.02rem)}
+.tier:last-child{border-bottom:1px solid var(--line)}
+.tk{font-family:var(--mono);font-size:.76rem;color:var(--accent);letter-spacing:.03em}
+.tier b{font-weight:600}
+</style>
+
+<div class="deck" id="deck">
+
+<section class="slide" id="s1">
+  <div class="inner">
+    <p class="eyebrow">面试笔试 · 第 1 小时架构答辩</p>
+    <h1>Spec&nbsp;→&nbsp;Service</h1>
+    <p class="sub">从一份业务规格出发,自动产出一个可以运行、并且符合规格的 HTTP 服务。</p>
+    <p class="hint"><kbd>←</kbd> <kbd>→</kbd> 翻页 &nbsp;·&nbsp; <kbd>N</kbd> 讲述线索</p>
+  </div>
+  <aside class="note"><div class="note-in"><h4>讲述线索</h4>
+    <p>开场一句话定住范围:这不是在做一个会议室预订服务,是做一台造服务的机器。后面所有设计都服务于这一句。</p>
+  </div></aside>
+</section>
+
+<section class="slide" id="s2" hidden>
+  <div class="inner">
+    <h2>这道题要我们做什么</h2>
+    <p class="lead">喂进去一份 Markdown 业务规格,它自动产出一个<strong>能跑、并且符合规格</strong>的 HTTP 服务。</p>
+    <div class="figbox">
+      <svg viewBox="0 0 880 266" role="img" aria-label="通用约定从上方作为常量输入,左侧的业务规格是会被替换的变量,中间的系统产出右侧可运行的服务目录">
+        <defs>
+          <marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M0 0 L10 5 L0 10 z" fill="currentColor"/>
+          </marker>
+        </defs>
+        <rect x="300" y="6" width="280" height="46" rx="6" fill="var(--surface-2)" stroke="var(--line)"/>
+        <text x="440" y="27" text-anchor="middle" font-family="var(--mono)" font-size="12.5" fill="var(--accent)">CONVENTIONS.md</text>
+        <text x="440" y="44" text-anchor="middle" font-size="11" fill="var(--fg-dim)">所有业务规格共用的 HTTP 约定</text>
+        <line x1="440" y1="52" x2="440" y2="94" stroke="currentColor" stroke-width="1.4" fill="none" marker-end="url(#ar)"/>
+        <text x="450" y="79" font-size="11" fill="var(--accent)">常量</text>
+        <rect x="10" y="104" width="230" height="58" rx="6" fill="var(--surface)" stroke="var(--line)"/>
+        <text x="125" y="128" text-anchor="middle" font-family="var(--mono)" font-size="12" fill="var(--fg)">specs/room-booking.md</text>
+        <text x="125" y="147" text-anchor="middle" font-size="11" fill="var(--fg-dim)">示例规格,已经给了</text>
+        <text x="125" y="180" text-anchor="middle" font-size="11" fill="var(--accent)">只有这一格会换</text>
+        <rect x="10" y="188" width="230" height="58" rx="6" fill="var(--surface)" stroke="var(--warn)" stroke-width="1.3" stroke-dasharray="5 4"/>
+        <text x="125" y="212" text-anchor="middle" font-family="var(--mono)" font-size="12" fill="var(--warn)">specs/??????.md</text>
+        <text x="125" y="231" text-anchor="middle" font-size="11" fill="var(--warn)">评审时才给的未知规格</text>
+        <line x1="244" y1="133" x2="294" y2="133" stroke="currentColor" stroke-width="1.4" fill="none" marker-end="url(#ar)"/>
+        <line x1="244" y1="217" x2="294" y2="217" stroke="currentColor" stroke-width="1.4" fill="none" marker-end="url(#ar)"/>
+        <rect x="300" y="100" width="280" height="150" rx="8" fill="var(--accent-soft)" stroke="var(--accent)" stroke-width="1.6"/>
+        <text x="440" y="136" text-anchor="middle" font-size="15.5" font-weight="600" fill="var(--fg)">我们要做的系统</text>
+        <text x="440" y="163" text-anchor="middle" font-family="var(--mono)" font-size="11.5" fill="var(--accent)">契约 → 测试 → 实现 → 验证</text>
+        <text x="440" y="191" text-anchor="middle" font-size="11" fill="var(--fg-dim)">多阶段 · 闭环 · 人工审核</text>
+        <text x="440" y="212" text-anchor="middle" font-size="11" fill="var(--fg-dim)">长任务 · 可观测 · 受控执行</text>
+        <text x="440" y="236" text-anchor="middle" font-size="11" fill="var(--fg-dim)">规格换了,这台机器不改一行</text>
+        <line x1="584" y1="175" x2="634" y2="175" stroke="currentColor" stroke-width="1.4" fill="none" marker-end="url(#ar)"/>
+        <text x="609" y="166" text-anchor="middle" font-size="11" fill="var(--accent)">产出</text>
+        <rect x="640" y="120" width="230" height="110" rx="6" fill="var(--surface)" stroke="var(--line)"/>
+        <text x="755" y="147" text-anchor="middle" font-size="13.5" font-weight="600" fill="var(--fg)">一个服务目录</text>
+        <text x="755" y="171" text-anchor="middle" font-family="var(--mono)" font-size="11" fill="var(--fg-dim)">start.sh · 监听 PORT</text>
+        <text x="755" y="190" text-anchor="middle" font-family="var(--mono)" font-size="11" fill="var(--fg-dim)">GET /__test__/health → 200</text>
+        <text x="755" y="214" text-anchor="middle" font-size="11" fill="var(--fg-dim)">30 秒内就绪即算启动成功</text>
+      </svg>
+    </div>
+  </div>
+  <aside class="note"><div class="note-in"><h4>讲述线索</h4>
+    <p>按上、左、中、右的顺序讲这张图:约定从上面进来,每份规格都一样;左边这一格评审时换成一份我们没见过的规格;中间这台机器一行都不改;右边出一个能跑的服务目录。所以这题考的不是业务实现,是泛化。</p>
+  </div></aside>
+</section>
+
+<section class="slide" id="s3" hidden>
+  <div class="inner">
+    <h2>输入、产出、怎么判分</h2>
+    <div class="facts">
+      <div class="fact">
+        <h3>输入</h3>
+        <p>一份 Markdown 业务规格,外加一份对所有规格都一样的 <code>CONVENTIONS.md</code>。</p>
+      </div>
+      <div class="fact">
+        <h3>产出</h3>
+        <p>服务目录,根下有可执行的 <code>start.sh</code>,前台启动、监听 <code>PORT</code>、绑 <code>127.0.0.1</code>。语言和存储不限,数据可以只在内存。</p>
+      </div>
+      <div class="fact">
+        <h3>怎么判分</h3>
+        <p>给一份没见过的规格,<b>不附带任何测试</b>,用他们自己的测试集检验产出的服务。</p>
+      </div>
+    </div>
+  </div>
+  <aside class="note"><div class="note-in"><h4>讲述线索</h4>
+    <p>重点落在第三张:不附带任何测试。给我们的 17 个公开用例只是他们测试集的一小部分,所以自测全绿不等于过关——这直接决定了我的验证阶段必须自己造测试,而不是依赖他们给的那些。</p>
+  </div></aside>
+</section>
+
+<section class="slide" id="s4" hidden>
+  <div class="inner">
+    <h2>六项硬性验收能力</h2>
+    <p class="lead">题目明文列出的<strong>必须具备</strong>,不是加分项。</p>
+    <div class="caps">
+      <div class="cap"><div class="cap-n">1</div><div class="cap-b">
+        <h3>多阶段</h3><p>每阶段产出可持久化的产物,下游只通过上游产物获取信息。</p></div></div>
+      <div class="cap"><div class="cap-n">2</div><div class="cap-b">
+        <h3>闭环</h3><p>用确定性手段判对错,失败信息回灌修复,有明确停止条件。</p></div></div>
+      <div class="cap"><div class="cap-n">3</div><div class="cap-b">
+        <h3>长任务</h3><p>排队、实时进度、中途取消;重启后状态不丢也不乱。</p></div></div>
+      <div class="cap"><div class="cap-n">4</div><div class="cap-b">
+        <h3>人工审核关卡</h3><p>人在 UI 上以 diff 查看并批准或打回,打回可附意见。</p></div></div>
+      <div class="cap"><div class="cap-n">5</div><div class="cap-b">
+        <h3>可观测</h3><p>每一步的工具调用、模型调用、耗时、token 或成本、结果。</p></div></div>
+      <div class="cap"><div class="cap-n">6</div><div class="cap-b">
+        <h3>受控执行</h3><p>只能通过自定义的工具层读写文件或执行命令,不能裸调 shell。</p></div></div>
+    </div>
+  </div>
+  <aside class="note"><div class="note-in"><h4>讲述线索</h4>
+    <p>别念名词,按六个动词过:产物怎么传、对错怎么判、任务怎么活下来、人怎么介入、过程怎么看见、权限怎么收住。每讲一条就指向架构里负责它的那个部件。三个容易漏的验收点:第 3 条"不丢"和"不乱"是两件事;第 4 条的一次打回是演示视频的明文要求;第 5 条的成本要是停止条件的数据来源,不只是展示。</p>
+  </div></aside>
+</section>
+
+<section class="slide" id="s5" hidden>
+  <div class="inner">
+    <h2>时间与交付</h2>
+    <dl class="sched">
+      <dt>第 1 小时</dt>
+      <dd>架构设计。前 40 分钟独立设计,后 20 分钟讲解和答辩。</dd>
+      <dt>之后 24 小时</dt>
+      <dd>实现。他们预计投入 6–8 小时就能完成一个不错的版本。</dd>
+      <dt>交付物</dt>
+      <dd>代码仓库 · 3–5 分钟演示视频(含一次审核打回) · <code>DESIGN_DELTA.md</code> · 可选的 AI 编程会话记录。</dd>
+      <dt>后续 45 分钟</dt>
+      <dd>复盘。现场跑一份没见过的规格,现场提一个规格变更要求通过系统传递下去。</dd>
+    </dl>
+  </div>
+  <aside class="note"><div class="note-in"><h4>讲述线索</h4>
+    <p>这页快过,只强调两件事:他们明说"取舍本身就是考察内容",所以我的设计里会显式说明砍了什么;复盘时要现场跑未知规格并现场接一个规格变更,所以系统得真的能换输入、能把变更传下去。</p>
+  </div></aside>
+</section>
+
+
+<section class="slide" id="s6" hidden>
+  <div class="inner">
+    <h2>立论的支点:常量与变量</h2>
+    <p class="lead">输入能拆成两半。一半每份规格都一样,一半每份规格都不同。<strong>只把不同的那一半交给模型。</strong></p>
+    <div class="figbox">
+      <svg viewBox="0 0 900 250" role="img" aria-label="左侧是每份规格都相同的通用约定,右侧是每份规格都不同的业务规则;左边手写一次并自带单测且禁止 agent 写入,右边交给模型生成">
+        <defs>
+          <marker id="ar2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M0 0 L10 5 L0 10 z" fill="currentColor"/>
+          </marker>
+        </defs>
+        <rect x="14" y="8" width="410" height="120" rx="6" fill="var(--surface)" stroke="var(--line)"/>
+        <text x="32" y="32" font-family="var(--mono)" font-size="12.5" fill="var(--accent)">常量 · CONVENTIONS.md</text>
+        <text x="32" y="52" font-size="11" fill="var(--fg-dim)">身份校验 · 错误信封 · 服务时钟</text>
+        <text x="32" y="72" font-size="11" fill="var(--fg-dim)">检查顺序 401→429→400→403→404→422→409</text>
+        <text x="32" y="92" font-size="11" fill="var(--fg-dim)">幂等重放 · 游标分页 · 滑动窗口限流</text>
+        <text x="32" y="112" font-size="11" fill="var(--fg-dim)">ISO 8601 解析与 UTC 输出</text>
+
+        <rect x="476" y="8" width="410" height="120" rx="6" fill="var(--surface)" stroke="var(--warn)" stroke-dasharray="5 4"/>
+        <text x="494" y="32" font-family="var(--mono)" font-size="12.5" fill="var(--warn)">变量 · 业务规格</text>
+        <text x="494" y="52" font-size="11" fill="var(--fg-dim)">资源字段 · 端点与角色</text>
+        <text x="494" y="72" font-size="11" fill="var(--fg-dim)">校验规则与它们的顺序</text>
+        <text x="494" y="92" font-size="11" fill="var(--fg-dim)">业务冲突 · 状态机 · 排序与可见性</text>
+
+        <line x1="450" y1="4" x2="450" y2="132" stroke="currentColor" stroke-width="1" stroke-dasharray="3 4"/>
+
+        <line x1="219" y1="132" x2="219" y2="166" stroke="currentColor" stroke-width="1.4" marker-end="url(#ar2)"/>
+        <line x1="681" y1="132" x2="681" y2="166" stroke="currentColor" stroke-width="1.4" marker-end="url(#ar2)"/>
+
+        <rect x="14" y="172" width="410" height="60" rx="6" fill="var(--accent-soft)" stroke="var(--accent)"/>
+        <text x="219" y="197" text-anchor="middle" font-size="12.5" font-weight="600" fill="var(--fg)">我手写一次,自带单测</text>
+        <text x="219" y="218" text-anchor="middle" font-size="11" fill="var(--accent)">agent 不可写:工具层对 runtime/ 只读</text>
+
+        <rect x="476" y="172" width="410" height="60" rx="6" fill="var(--surface-2)" stroke="var(--line)"/>
+        <text x="681" y="197" text-anchor="middle" font-size="12.5" font-weight="600" fill="var(--fg)">模型生成,每份规格都不同</text>
+        <text x="681" y="218" text-anchor="middle" font-size="11" fill="var(--fg-dim)">只写 app/:资源定义、handler、装配</text>
+      </svg>
+    </div>
+  </div>
+  <aside class="note"><div class="note-in"><h4>讲述线索</h4>
+    <p>这是整套设计的第一句话,也是最该被记住的一句。让模型每次重新生成身份校验和分页游标,等于把确定性的东西交给不确定的过程;而且通用层一旦错,所有端点一起错,还很难归因。反过来说,只要这一层是死的手写代码,换一份没见过的规格时,能崩的地方就只剩业务规则那一小块。</p>
+  </div></aside>
+</section>
+
+<section class="slide" id="s7" hidden>
+  <div class="inner">
+    <h2>四阶段流水线</h2>
+    <p class="lead">下游只通过上游<strong>落盘的产物</strong>获取信息,不靠内存传对象。前两个阶段各有一道人工审核。</p>
+    <div class="figbox">
+      <svg viewBox="0 0 960 300" role="img" aria-label="规格经四个阶段依次产出契约、测试、服务与验证结果;契约与测试两处有人工审核关卡;验证失败回灌到实现阶段">
+        <defs>
+          <marker id="ar3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M0 0 L10 5 L0 10 z" fill="currentColor"/>
+          </marker>
+        </defs>
+        <rect x="190" y="4" width="740" height="28" rx="5" fill="var(--surface-2)" stroke="var(--line)"/>
+        <text x="560" y="23" text-anchor="middle" font-size="11" fill="var(--accent)">CONVENTIONS.md —— 通用层,每份规格相同,手写</text>
+        <line x1="260" y1="32" x2="260" y2="72" stroke="currentColor" stroke-width="1" stroke-dasharray="3 3"/>
+        <line x1="440" y1="32" x2="440" y2="72" stroke="currentColor" stroke-width="1" stroke-dasharray="3 3"/>
+        <line x1="620" y1="32" x2="620" y2="72" stroke="currentColor" stroke-width="1" stroke-dasharray="3 3"/>
+        <line x1="830" y1="32" x2="830" y2="72" stroke="currentColor" stroke-width="1" stroke-dasharray="3 3"/>
+
+        <rect x="10" y="76" width="150" height="62" rx="6" fill="var(--surface)" stroke="var(--line)"/>
+        <text x="85" y="102" text-anchor="middle" font-size="12.5" font-weight="600" fill="var(--fg)">业务规格</text>
+        <text x="85" y="121" text-anchor="middle" font-family="var(--mono)" font-size="10.5" fill="var(--fg-dim)">specs/*.md</text>
+
+        <rect x="190" y="76" width="140" height="62" rx="6" fill="var(--accent-soft)" stroke="var(--accent)" stroke-width="1.5"/>
+        <text x="260" y="102" text-anchor="middle" font-size="12.5" font-weight="600" fill="var(--fg)">S1 契约</text>
+        <text x="260" y="121" text-anchor="middle" font-size="10.5" fill="var(--fg-dim)">规格 → IR</text>
+
+        <rect x="370" y="76" width="140" height="62" rx="6" fill="var(--accent-soft)" stroke="var(--accent)" stroke-width="1.5"/>
+        <text x="440" y="102" text-anchor="middle" font-size="12.5" font-weight="600" fill="var(--fg)">S2 测试</text>
+        <text x="440" y="121" text-anchor="middle" font-size="10.5" fill="var(--fg-dim)">IR → 用例</text>
+
+        <rect x="550" y="76" width="140" height="62" rx="6" fill="var(--accent-soft)" stroke="var(--accent)" stroke-width="1.5"/>
+        <text x="620" y="102" text-anchor="middle" font-size="12.5" font-weight="600" fill="var(--fg)">S3 实现</text>
+        <text x="620" y="121" text-anchor="middle" font-size="10.5" fill="var(--fg-dim)">IR + 用例 → 代码</text>
+
+        <rect x="730" y="76" width="220" height="62" rx="6" fill="var(--accent-soft)" stroke="var(--accent)" stroke-width="1.5"/>
+        <text x="840" y="102" text-anchor="middle" font-size="12.5" font-weight="600" fill="var(--fg)">S4 验证</text>
+        <text x="840" y="121" text-anchor="middle" font-size="10.5" fill="var(--fg-dim)">跑测试 · 校验 schema · 跑骨架自检</text>
+
+        <line x1="162" y1="107" x2="186" y2="107" stroke="currentColor" stroke-width="1.4" marker-end="url(#ar3)"/>
+        <line x1="332" y1="107" x2="366" y2="107" stroke="currentColor" stroke-width="1.4" marker-end="url(#ar3)"/>
+        <line x1="512" y1="107" x2="546" y2="107" stroke="currentColor" stroke-width="1.4" marker-end="url(#ar3)"/>
+        <line x1="692" y1="107" x2="726" y2="107" stroke="currentColor" stroke-width="1.4" marker-end="url(#ar3)"/>
+
+        <line x1="260" y1="138" x2="260" y2="164" stroke="currentColor" stroke-width="1.2" marker-end="url(#ar3)"/>
+        <line x1="440" y1="138" x2="440" y2="164" stroke="currentColor" stroke-width="1.2" marker-end="url(#ar3)"/>
+        <line x1="620" y1="138" x2="620" y2="164" stroke="currentColor" stroke-width="1.2" marker-end="url(#ar3)"/>
+        <line x1="840" y1="138" x2="840" y2="164" stroke="currentColor" stroke-width="1.2" marker-end="url(#ar3)"/>
+
+        <rect x="190" y="170" width="140" height="46" rx="5" fill="var(--surface)" stroke="var(--line)" stroke-dasharray="4 3"/>
+        <text x="260" y="198" text-anchor="middle" font-family="var(--mono)" font-size="11" fill="var(--fg)">contract.json</text>
+        <rect x="186" y="160" width="42" height="18" rx="3" fill="var(--warn)"/>
+        <text x="207" y="173" text-anchor="middle" font-size="10" fill="var(--bg)">人审</text>
+
+        <rect x="370" y="170" width="140" height="46" rx="5" fill="var(--surface)" stroke="var(--line)" stroke-dasharray="4 3"/>
+        <text x="440" y="198" text-anchor="middle" font-family="var(--mono)" font-size="11" fill="var(--fg)">tests/</text>
+        <rect x="366" y="160" width="42" height="18" rx="3" fill="var(--warn)"/>
+        <text x="387" y="173" text-anchor="middle" font-size="10" fill="var(--bg)">人审</text>
+
+        <rect x="550" y="170" width="140" height="46" rx="5" fill="var(--surface)" stroke="var(--line)" stroke-dasharray="4 3"/>
+        <text x="620" y="198" text-anchor="middle" font-family="var(--mono)" font-size="11" fill="var(--fg)">service/ + start.sh</text>
+
+        <rect x="730" y="170" width="220" height="46" rx="5" fill="var(--surface)" stroke="var(--line)" stroke-dasharray="4 3"/>
+        <text x="840" y="198" text-anchor="middle" font-family="var(--mono)" font-size="11" fill="var(--fg)">验证报告 · 失败用例集</text>
+
+        <path d="M 840 216 L 840 258 L 620 258 L 620 222" fill="none" stroke="var(--warn)" stroke-width="1.4" marker-end="url(#ar3)"/>
+        <text x="730" y="252" text-anchor="middle" font-size="10.5" fill="var(--warn)">失败用例回灌</text>
+      </svg>
+    </div>
+  </div>
+  <aside class="note"><div class="note-in"><h4>讲述线索</h4>
+    <p>强调箭头是产物不是调用:每个阶段结束都把结果落盘,下游读的是文件。这是"多阶段"那条要求的正面回答,也是 S3 和 S2 能各自独立重跑、能被人审的前提。两处人审我放在契约和测试上,不是放代码上——代码 diff 太大,人看不完;契约几十行 JSON,改一行能看清影响面。</p>
+  </div></aside>
+</section>
+
+<section class="slide" id="s8" hidden>
+  <div class="inner">
+    <h2>数据模型与状态机</h2>
+    <p class="lead"><strong>Run 的状态是 Stage 状态的派生量</strong>,不单独维护,避免双写不一致。真相来源是 Stage 表加事件日志。</p>
+    <div class="two">
+      <div>
+        <table class="m">
+          <tr><th>表</th><th>关键字段</th></tr>
+          <tr><td>Run</td><td class="k">规格路径、状态、预算与已花、取消标记</td></tr>
+          <tr><td>Stage</td><td class="k">阶段类型、序号、尝试次数、租约</td></tr>
+          <tr><td>Attempt</td><td class="k">轮次、token、成本、失败集摘要</td></tr>
+          <tr><td>Artifact</td><td class="k">产物路径、sha256、按尝试隔离</td></tr>
+          <tr><td>Review</td><td class="k">批准或打回、意见、审核人</td></tr>
+          <tr><td>Event</td><td class="k">只追加:工具调用、模型调用、耗时、成本</td></tr>
+        </table>
+      </div>
+      <div>
+        <div class="figbox">
+          <svg viewBox="0 0 420 210" role="img" aria-label="Run 的状态流转:排队、运行、等待审核、验证,最终成功或失败;取消可从运行态进入">
+            <defs>
+              <marker id="ar4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M0 0 L10 5 L0 10 z" fill="currentColor"/>
+              </marker>
+            </defs>
+            <rect x="6" y="60" width="70" height="40" rx="5" fill="var(--surface)" stroke="var(--line)"/>
+            <text x="41" y="85" text-anchor="middle" font-size="11" fill="var(--fg)">排队</text>
+            <rect x="100" y="60" width="70" height="40" rx="5" fill="var(--accent-soft)" stroke="var(--accent)"/>
+            <text x="135" y="85" text-anchor="middle" font-size="11" fill="var(--fg)">运行</text>
+            <rect x="194" y="60" width="86" height="40" rx="5" fill="var(--accent-soft)" stroke="var(--accent)"/>
+            <text x="237" y="79" text-anchor="middle" font-size="11" fill="var(--fg)">等待审核</text>
+            <text x="237" y="94" text-anchor="middle" font-size="9" fill="var(--fg-dim)">契约 / 测试</text>
+            <rect x="304" y="60" width="60" height="40" rx="5" fill="var(--accent-soft)" stroke="var(--accent)"/>
+            <text x="334" y="85" text-anchor="middle" font-size="11" fill="var(--fg)">验证</text>
+            <rect x="304" y="8" width="88" height="34" rx="5" fill="var(--surface)" stroke="var(--line)"/>
+            <text x="348" y="30" text-anchor="middle" font-size="11" fill="var(--fg)">成功</text>
+            <rect x="304" y="150" width="88" height="34" rx="5" fill="var(--surface)" stroke="var(--line)"/>
+            <text x="348" y="172" text-anchor="middle" font-size="11" fill="var(--fg)">失败</text>
+            <rect x="100" y="150" width="70" height="34" rx="5" fill="var(--surface)" stroke="var(--line)"/>
+            <text x="135" y="172" text-anchor="middle" font-size="11" fill="var(--fg)">已取消</text>
+
+            <line x1="78" y1="80" x2="96" y2="80" stroke="currentColor" stroke-width="1.3" marker-end="url(#ar4)"/>
+            <line x1="172" y1="80" x2="190" y2="80" stroke="currentColor" stroke-width="1.3" marker-end="url(#ar4)"/>
+            <line x1="282" y1="80" x2="300" y2="80" stroke="currentColor" stroke-width="1.3" marker-end="url(#ar4)"/>
+            <line x1="348" y1="58" x2="348" y2="46" stroke="currentColor" stroke-width="1.3" marker-end="url(#ar4)"/>
+            <line x1="338" y1="100" x2="338" y2="146" stroke="currentColor" stroke-width="1.3" marker-end="url(#ar4)"/>
+            <line x1="135" y1="100" x2="135" y2="146" stroke="currentColor" stroke-width="1.3" marker-end="url(#ar4)"/>
+
+            <path d="M 237 58 C 237 26 150 26 138 56" fill="none" stroke="var(--warn)" stroke-width="1.2" marker-end="url(#ar4)"/>
+            <text x="188" y="24" text-anchor="middle" font-size="9.5" fill="var(--warn)">打回</text>
+          </svg>
+        </div>
+      </div>
+    </div>
+  </div>
+  <aside class="note"><div class="note-in"><h4>讲述线索</h4>
+    <p>如果被问"重启后为什么不乱":每个 Stage 有租约,worker 启动时把超期租约的 attempt 标为 aborted、stage 退回 pending,但尝试次数不回退——崩溃也消耗一次预算,防止崩溃循环把预算烧穿。产物按 (stage, attempt) 分目录存放,重跑永不覆盖上一轮,所以审核页能并排对比前后两轮。</p>
+  </div></aside>
+</section>
+
+<section class="slide" id="s9" hidden>
+  <div class="inner">
+    <h2>Agent 循环、工具层、停止条件</h2>
+    <div class="two">
+      <div>
+        <h4 class="sub-h">上下文怎么组织</h4>
+        <ul class="tight">
+          <li><b>不给 S3 看整份规格。</b>只给它 IR 和失败用例——歧义已在 S1 消解,再给一遍会让它在两个来源之间摇摆。</li>
+          <li><b>失败反馈只给最小集。</b>最多 N 个用例的名字、断言行、实际响应,不给完整 pytest 输出。</li>
+          <li><b>审核意见单独成段</b>,带标记,排在最高优先级位置。</li>
+        </ul>
+        <h4 class="sub-h">停止条件(四条同时生效)</h4>
+        <ul class="tight">
+          <li>每阶段尝试上限 3 次</li>
+          <li>全局美元预算,每次模型调用前预检</li>
+          <li>无进展检测:失败用例集合连续两轮不变即升级</li>
+          <li>单次运行墙钟超时 30 分钟</li>
+        </ul>
+      </div>
+      <div>
+        <h4 class="sub-h">工具层:六个,没有 run_shell</h4>
+        <table class="m">
+          <tr><th>工具</th><th>约束</th></tr>
+          <tr><td>list_files</td><td class="k">限 workspace 内</td></tr>
+          <tr><td>read_file</td><td class="k">realpath 后必须以 workspace 为前缀</td></tr>
+          <tr><td>write_file</td><td class="k">同上,且禁止写 runtime/</td></tr>
+          <tr><td>run_tests</td><td class="k">固定命令行,60 秒超时,只回摘要</td></tr>
+          <tr><td>start_service</td><td class="k">固定执行 start.sh,分配端口,等健康检查</td></tr>
+          <tr><td>finish</td><td class="k">结束本阶段</td></tr>
+        </table>
+      </div>
+    </div>
+  </div>
+  <aside class="note"><div class="note-in"><h4>讲述线索</h4>
+    <p>"受控执行"的完整答案就是这份工具清单:路径逃逸、写入骨架、任意命令执行三条路全堵死。有人可能问为什么不给一个沙箱里跑的 shell——因为白名单已经满足要求,而容器要吃掉两个小时,本机演示零收益。停止条件那四条是"闭环"的另外一半:确定性判对错,还得有明确的停。</p>
+  </div></aside>
+</section>
+
+<section class="slide" id="s10" hidden>
+  <div class="inner">
+    <h2>失败升级链:闭环的灵魂</h2>
+    <p class="lead">不设升级链的闭环,会在实现层无限打磨一个<strong>其实源于上游</strong>的错误。</p>
+    <div class="tiers">
+      <div class="tier"><span class="tk">第 1 层</span><div><b>S3 实现层</b> —— 测试失败,带最小失败集重写业务代码。</div></div>
+      <div class="tier"><span class="tk">第 2 层</span><div><b>S2 测试层</b> —— 同一失败集连续两轮不变,判定实现层改不动,很可能是测试写错了。</div></div>
+      <div class="tier"><span class="tk">第 3 层</span><div><b>S1 契约层</b> —— 测试改后仍不变,契约理解有误,触发第二次人工审核。</div></div>
+    </div>
+    <p class="lead" style="margin-top:1.6rem;margin-bottom:0">判据是 <code>failure_digest</code>:失败用例名的集合做 sha256。集合变了说明在前进,集合没变说明在原地打转。</p>
+  </div>
+  <aside class="note"><div class="note-in"><h4>讲述线索</h4>
+    <p>这页是我觉得最能体现"想过失败"的一页。大多数人做闭环就做成"测不过就再生成一次",那会振荡:改 A 坏 B,来回摆。升级链的价值是承认一个事实——有时候错的不在下游。用失败集摘要而不是失败数来判断进展,是因为数量不变但内容变了往往意味着换了方向,那是前进不是停滞。</p>
+  </div></aside>
+</section>
+
+<section class="slide" id="s11" hidden>
+  <div class="inner">
+    <h2>主要失败模式</h2>
+    <div class="tblwrap">
+      <table class="m">
+        <tr><th>失败模式</th><th>症状</th><th>对策</th></tr>
+        <tr><td>规格歧义被静默猜测</td><td class="k">边界行为错,且无法归因</td><td class="k">S1 强制产出 <code>assumptions[]</code>,人审可见,写进交付 README</td></tr>
+        <tr><td>测试与实现同错</td><td class="k">自测全绿,评审测试挂</td><td class="k">测试从 IR 生成而非从实现反推;公开用例做独立交叉验证</td></tr>
+        <tr><td>修复振荡</td><td class="k">改 A 坏 B,来回摆</td><td class="k">失败集摘要无进展检测,升级到上游而非在实现层继续磨</td></tr>
+        <tr><td>骨架被改坏</td><td class="k">通用行为整体回归</td><td class="k">runtime/ 对工具层只读,自带单测,每轮验证先跑</td></tr>
+        <tr><td>长上下文漂移</td><td class="k">后期生成质量下降</td><td class="k">阶段化,每阶段只喂它需要的产物</td></tr>
+        <tr><td>崩溃丢状态</td><td class="k">运行卡死或重复执行</td><td class="k">SQLite 租约,产物按尝试隔离,事件日志可重放</td></tr>
+        <tr><td>成本失控</td><td class="k">预算烧穿</td><td class="k">调用前预检,阶段级尝试上限,详情页实时成本</td></tr>
+      </table>
+    </div>
+  </div>
+  <aside class="note"><div class="note-in"><h4>讲述线索</h4>
+    <p>挑两三条讲,别逐行念。最值得讲的是第二条"测试与实现同错"——这是闭环系统最贵的失败:模型看着自己的实现写测试,两边对同一处误解一致,自测全绿,评审一跑就挂。对策是把测试和实现都从同一份 IR 派生,谁也不许看对方的产出。第二条容易被追问,准备一句"公开的 17 个用例我只用来交叉验证,不作为闭环的一部分"。</p>
+  </div></aside>
+</section>
+
+<section class="slide" id="s12" hidden>
+  <div class="inner">
+    <h2>24 小时:做什么,砍什么</h2>
+    <div class="two">
+      <div>
+        <h4 class="sub-h">做</h4>
+        <ul class="tight">
+          <li>四阶段流水线,契约与测试两道人工审核</li>
+          <li>手写 runtime/,覆盖 CONVENTIONS 全部条款,自带单测</li>
+          <li>SQLite 持久化、worker 租约、重启恢复、协作式取消</li>
+          <li>事件日志与运行详情页(时间线、token、成本)</li>
+          <li>工具层六个工具,无裸 shell</li>
+          <li>最小 Web UI:列表、详情、契约 diff 审核页</li>
+        </ul>
+      </div>
+      <div>
+        <h4 class="sub-h">砍</h4>
+        <table class="m">
+          <tr><th>砍掉</th><th>为什么</th></tr>
+          <tr><td>多 run 并发</td><td class="k">单 worker 够演示,并发只加调试成本</td></tr>
+          <tr><td>容器沙箱</td><td class="k">工具层白名单已满足受控执行</td></tr>
+          <tr><td>富交互 diff 编辑器</td><td class="k">服务端渲染的并排 JSON diff 够用</td></tr>
+          <tr><td>规格变更增量传播</td><td class="k">走"重跑 + 与上一轮对比",真增量太贵</td></tr>
+          <tr><td>多模型路由</td><td class="k">成本靠上限控制,不靠选型</td></tr>
+          <tr><td>认证与多用户</td><td class="k">本机单人演示</td></tr>
+          <tr><td>产出服务语言可选</td><td class="k">固定 Python,因为骨架要手写一次</td></tr>
+        </table>
+      </div>
+    </div>
+    <p class="lead" style="margin:1.5rem 0 0">里程碑里 <b>H11–H12 专门留给"自写第二份规格"</b>——这是唯一能验证不是只针对示例规格做的手段,所以显式占时间,不等有空再说。</p>
+  </div>
+  <aside class="note"><div class="note-in"><h4>讲述线索</h4>
+    <p>题目明说取舍本身就是考察内容,所以这一页别说成免责声明。每一条"砍"都要给出理由,而且理由得是"它不加分"而不是"来不及"。收尾可以落在里程碑那句上:自写第二份规格是唯一能证明泛化性的事,所以它不是可选项,是排进时间表的任务。</p>
+  </div></aside>
+</section>
+
+</div>
+
+<nav class="bar" aria-label="幻灯片控制">
+  <div class="prog" id="prog" style="width:20%"></div>
+  <button id="prev" type="button" aria-label="上一页">←</button>
+  <span id="cnt">1 / 5</span>
+  <button id="next" type="button" aria-label="下一页">→</button>
+  <span class="spacer"></span>
+  <button id="nt" type="button" aria-pressed="false">讲述线索</button>
+  <button id="fs" type="button">全屏</button>
+</nav>
+
+<script>
+(function(){
+  var slides=[].slice.call(document.querySelectorAll('.slide'));
+  var ids=slides.map(function(s){return s.id});
+  var cnt=document.getElementById('cnt'), prog=document.getElementById('prog');
+  var i=0;
+
+  function show(n,push){
+    i=Math.max(0,Math.min(slides.length-1,n));
+    slides.forEach(function(s,k){s.hidden=(k!==i)});
+    cnt.textContent=(i+1)+' / '+slides.length;
+    prog.style.width=((i+1)/slides.length*100)+'%';
+    if(push){ try{ history.replaceState(null,'','#'+ids[i]); }catch(e){ location.hash=ids[i]; } }
+  }
+  function go(d){ show(i+d,true) }
+
+  document.getElementById('prev').addEventListener('click',function(e){e.stopPropagation();go(-1)});
+  document.getElementById('next').addEventListener('click',function(e){e.stopPropagation();go(1)});
+
+  var nt=document.getElementById('nt');
+  function notes(){
+    var on=document.body.classList.toggle('notes-on');
+    nt.setAttribute('aria-pressed',on?'true':'false');
+  }
+  nt.addEventListener('click',function(e){e.stopPropagation();notes()});
+
+  var fs=document.getElementById('fs');
+  fs.addEventListener('click',function(e){
+    e.stopPropagation();
+    try{
+      if(document.fullscreenElement){ var p=document.exitFullscreen&&document.exitFullscreen(); p&&p.catch(function(){}); }
+      else { var q=document.documentElement.requestFullscreen&&document.documentElement.requestFullscreen(); q&&q.catch(function(){}); }
+    }catch(err){}
+  });
+
+  document.getElementById('deck').addEventListener('click',function(e){
+    if(e.target.closest('.bar')||e.target.closest('.note')||e.target.closest('a,button')) return;
+    var sel=window.getSelection&&window.getSelection();
+    if(sel&&String(sel).length>2) return;
+    go(1);
+  });
+
+  document.addEventListener('keydown',function(e){
+    if(e.metaKey||e.ctrlKey||e.altKey) return;
+    var k=e.key;
+    if(k==='ArrowRight'||k==='ArrowDown'||k==='PageDown'||k===' '||k==='Enter'){e.preventDefault();go(1)}
+    else if(k==='ArrowLeft'||k==='ArrowUp'||k==='PageUp'||k==='Backspace'){e.preventDefault();go(-1)}
+    else if(k==='Home'){e.preventDefault();show(0,true)}
+    else if(k==='End'){e.preventDefault();show(slides.length-1,true)}
+    else if(k==='n'||k==='N'){e.preventDefault();notes()}
+  });
+
+  window.addEventListener('hashchange',function(){
+    var h=location.hash.replace('#',''), k=ids.indexOf(h);
+    if(k>=0&&k!==i) show(k,false);
+  });
+
+  var start=ids.indexOf(location.hash.replace('#',''));
+  show(start>=0?start:0,false);
+})();
+</script>

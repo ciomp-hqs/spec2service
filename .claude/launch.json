@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "deck",
+      "runtimeExecutable": "python3",
+      "runtimeArgs": ["/tmp/s2s-deck-serve.py"],
+      "port": 8137
+    }
+  ]
+}

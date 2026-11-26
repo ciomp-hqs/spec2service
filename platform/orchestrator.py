@@ -1,0 +1,347 @@
+"""编排器:调度阶段、管理租约、执行重试与失败升级。"""
+import hashlib
+import json
+import os
+import threading
+import time
+
+import db
+from engine import make_engine
+from tools import Tools, ToolError
+
+#: 阶段定义。(kind, 是否需要人工审核)
+STAGES = [("contract", True), ("tests", True), ("impl", False), ("verify", False)]
+STAGE_LABEL = {"contract": "S1 契约", "tests": "S2 测试",
+               "impl": "S3 实现", "verify": "S4 验证"}
+LEASE_SECONDS = 180
+MAX_ATTEMPTS = 3
+WALLCLOCK_SECONDS = 30 * 60
+
+#: 失败升级链:实现层磨不动 → 改测试 → 改契约
+ESCALATION = ["impl", "tests", "contract"]
+
+
+class Orchestrator:
+    def __init__(self, workspace_root=None, engine_kind=None):
+        self.root = os.path.realpath(
+            workspace_root or os.path.join(os.path.dirname(os.path.abspath(__file__)), "runs"))
+        os.makedirs(self.root, exist_ok=True)
+        self.engine = make_engine(engine_kind or os.environ.get("PLATFORM_ENGINE", "mock"))
+        self._lock = threading.Lock()
+        self._stop = threading.Event()
+
+    # -- 创建 -----------------------------------------------------------
+    def create_run(self, spec_name, spec_text, budget=2.0):
+        rid = db.new_id("run")
+        ts = db.now()
+        ws = os.path.join(self.root, rid)
+        os.makedirs(os.path.join(ws, "service"), exist_ok=True)
+        with db.conn() as c:
+            c.execute("INSERT INTO runs(id,created_at,updated_at,spec_name,spec_text,"
+                      "status,current_stage,budget_usd,spent_usd,engine) "
+                      "VALUES(?,?,?,?,?,'queued',NULL,?,0,?)",
+                      (rid, ts, ts, spec_name, spec_text, budget, self.engine.name))
+            for seq, (kind, _review) in enumerate(STAGES, start=1):
+                c.execute("INSERT INTO stages(id,run_id,kind,seq,status,attempt_count,updated_at)"
+                          " VALUES(?,?,?,?,'pending',0,?)",
+                          (db.new_id("stg"), rid, kind, seq, ts))
+            db.emit(c, rid, "run", "运行已创建",
+                    {"spec": spec_name, "engine": self.engine.name, "budget_usd": budget})
+        return rid
+
+    # -- 取消 -----------------------------------------------------------
+    def cancel(self, run_id):
+        with db.conn() as c:
+            c.execute("UPDATE runs SET cancel_requested=1, updated_at=? WHERE id=?",
+                      (db.now(), run_id))
+            db.emit(c, run_id, "run", "收到取消请求", "当前阶段会在下一次工具调用边界停下")
+
+    # -- 审核 -----------------------------------------------------------
+    def review(self, run_id, seq, decision, note, reviewer="me"):
+        if decision not in ("approve", "reject"):
+            raise ValueError("decision 只能是 approve 或 reject")
+        with db.conn() as c:
+            st = c.execute("SELECT * FROM stages WHERE run_id=? AND seq=?",
+                           (run_id, seq)).fetchone()
+            if not st:
+                raise LookupError("阶段不存在")
+            rv = c.execute("SELECT * FROM reviews WHERE stage_id=? AND status='pending'"
+                           " ORDER BY created_at DESC LIMIT 1", (st["id"],)).fetchone()
+            if not rv:
+                raise LookupError("这个阶段没有待处理的审核")
+            ts = db.now()
+            c.execute("UPDATE reviews SET status=?, reviewer=?, note=?, decided_at=? WHERE id=?",
+                      ("approved" if decision == "approve" else "rejected",
+                       reviewer, note, ts, rv["id"]))
+            if decision == "approve":
+                c.execute("UPDATE stages SET status='done', updated_at=? WHERE id=?",
+                          (ts, st["id"]))
+                db.emit(c, run_id, "review", f"{STAGE_LABEL[st['kind']]} 已批准",
+                        note or "无意见", stage_id=st["id"])
+                self._advance(c, run_id, st["seq"])
+            else:
+                c.execute("UPDATE stages SET status='pending', updated_at=? WHERE id=?",
+                          (ts, st["id"]))
+                c.execute("UPDATE runs SET status='running', updated_at=? WHERE id=?",
+                          (ts, run_id))
+                db.emit(c, run_id, "review", f"{STAGE_LABEL[st['kind']]} 已打回",
+                        note or "无意见", stage_id=st["id"])
+
+    # -- 内部 -----------------------------------------------------------
+    def _advance(self, c, run_id, seq):
+        nxt = c.execute("SELECT * FROM stages WHERE run_id=? AND seq>? ORDER BY seq LIMIT 1",
+                        (run_id, seq)).fetchone()
+        if nxt:
+            c.execute("UPDATE stages SET status='pending', updated_at=? WHERE id=?",
+                      (db.now(), nxt["id"]))
+            c.execute("UPDATE runs SET status='running', updated_at=? WHERE id=?",
+                      (db.now(), run_id))
+        else:
+            c.execute("UPDATE runs SET status='succeeded', updated_at=?, current_stage=NULL"
+                      " WHERE id=?", (db.now(), run_id))
+            db.emit(c, run_id, "run", "运行成功", "所有阶段通过")
+
+    def startup_reclaim(self):
+        """启动时立刻回收上一个进程留下的 running 阶段。
+
+        单 worker 部署里,进程刚起来时任何 ``running`` 必然是死状态——不必等租约
+        过期。**尝试次数不回退**,崩溃也消耗一次预算,防止崩溃循环把预算烧穿。
+        """
+        ts = db.now()
+        with db.conn() as c:
+            rows = c.execute("SELECT * FROM stages WHERE status='running'").fetchall()
+            for st in rows:
+                c.execute("UPDATE attempts SET status='aborted', ended_at=?, summary=? "
+                          "WHERE stage_id=? AND status='running'",
+                          (ts, "进程重启,上一轮被中断", st["id"]))
+                c.execute("UPDATE stages SET status='pending', lease_owner=NULL, "
+                          "lease_expires_at=NULL, updated_at=? WHERE id=?", (ts, st["id"]))
+                db.emit(c, st["run_id"], "stage",
+                        f"{STAGE_LABEL[st['kind']]} 检测到未完成的尝试,回收重排",
+                        "进程重启前留下的 running 状态", stage_id=st["id"])
+            if rows:
+                c.execute("UPDATE runs SET status='running', updated_at=? WHERE id IN "
+                          "(SELECT DISTINCT run_id FROM stages WHERE status='pending')", (ts,))
+        return len(rows)
+
+    def _reclaim(self):
+        """回收超期租约:崩溃也消耗一次尝试,防止崩溃循环烧穿预算。"""
+        ts = db.now()
+        with db.conn() as c:
+            rows = c.execute("SELECT * FROM stages WHERE status='running' "
+                             "AND lease_expires_at IS NOT NULL AND lease_expires_at < ?",
+                             (ts,)).fetchall()
+            for st in rows:
+                c.execute("UPDATE attempts SET status='aborted', ended_at=? "
+                          "WHERE stage_id=? AND status='running'", (ts, st["id"]))
+                c.execute("UPDATE stages SET status='pending', lease_owner=NULL, "
+                          "lease_expires_at=NULL, updated_at=? WHERE id=?", (ts, st["id"]))
+                db.emit(c, st["run_id"], "stage",
+                        f"{STAGE_LABEL[st['kind']]} 租约超期,回收重排",
+                        "上次尝试标记为 aborted", stage_id=st["id"])
+
+    def _claim(self):
+        with db.conn() as c:
+            row = c.execute(
+                "SELECT s.*, r.spec_name, r.spec_text, r.budget_usd, r.spent_usd, "
+                "r.cancel_requested, r.fail_digest, r.status AS run_status "
+                "FROM stages s JOIN runs r ON r.id=s.run_id "
+                "WHERE s.status='pending' AND r.status IN ('queued','running') "
+                "AND r.cancel_requested=0 ORDER BY r.created_at, s.seq LIMIT 1").fetchone()
+            if not row:
+                return None
+            ts = db.now()
+            c.execute("UPDATE stages SET status='running', lease_owner=?, lease_expires_at=?, "
+                      "attempt_count=attempt_count+1, updated_at=? WHERE id=?",
+                      (f"pid{os.getpid()}", _plus(LEASE_SECONDS), ts, row["id"]))
+            c.execute("UPDATE runs SET status='running', current_stage=?, updated_at=? "
+                      "WHERE id=?", (row["kind"], ts, row["id"]))
+            n = row["attempt_count"] + 1
+            aid = db.new_id("att")
+            c.execute("INSERT INTO attempts(id,run_id,stage_id,n,status,started_at) "
+                      "VALUES(?,?,?,?,'running',?)", (aid, row["run_id"], row["id"], n, ts))
+            db.emit(c, row["run_id"], "stage",
+                    f"{STAGE_LABEL[row['kind']]} 开始(第 {n} 次尝试)", None,
+                    stage_id=row["id"], attempt_id=aid)
+        d = dict(row)
+        d["attempt_id"] = aid
+        d["attempt_n"] = n
+        return d
+
+    def tick(self):
+        self._reclaim()
+        st = self._claim()
+        if not st:
+            return False
+        try:
+            if st["kind"] == "verify":
+                self._verify(st)
+            else:
+                self._generate(st)
+        except Exception as e:  # noqa: BLE001
+            self._fail_attempt(st, f"阶段异常:{e}")
+        return True
+
+    def _fail_attempt(self, st, msg):
+        ts = db.now()
+        with db.conn() as c:
+            c.execute("UPDATE attempts SET status='failed', ended_at=?, summary=? WHERE id=?",
+                      (ts, msg, st["attempt_id"]))
+            c.execute("UPDATE stages SET status='pending', lease_owner=NULL, "
+                      "lease_expires_at=NULL, updated_at=? WHERE id=?", (ts, st["id"]))
+            db.emit(c, st["run_id"], "stage",
+                    f"{STAGE_LABEL[st['kind']]} 失败", msg,
+                    stage_id=st["id"], attempt_id=st["attempt_id"])
+            if st["attempt_count"] >= MAX_ATTEMPTS:
+                c.execute("UPDATE runs SET status='failed', error=?, updated_at=? WHERE id=?",
+                          (msg, ts, st["run_id"]))
+                db.emit(c, st["run_id"], "run", "运行失败",
+                        f"超过每阶段 {MAX_ATTEMPTS} 次尝试上限")
+
+    def _workspace(self, run_id):
+        return os.path.join(self.root, run_id)
+
+    def _emit_for(self, run_id, stage_id, attempt_id):
+        def _e(kind, title, detail=None, *, duration_ms=None, tokens_in=None,
+               tokens_out=None, cost_usd=None):
+            with db.conn() as c:
+                db.emit(c, run_id, kind, title, detail, stage_id=stage_id,
+                        attempt_id=attempt_id, duration_ms=duration_ms,
+                        tokens_in=tokens_in, tokens_out=tokens_out, cost_usd=cost_usd)
+        return _e
+
+    def _generate(self, st):
+        ws = self._workspace(st["run_id"])
+        emit = self._emit_for(st["run_id"], st["id"], st["attempt_id"])
+        tools = Tools(ws, emit)
+        note = self._last_rejection(st["run_id"], st["id"])
+        if note:
+            emit("stage", "把审核意见带入本轮上下文", note)
+        ctx = {"stage_kind": st["kind"], "workspace": ws, "tools": tools,
+               "emit": emit, "spec_name": st["spec_name"], "spec_text": st["spec_text"],
+               "review_note": note}
+        result = self.engine.run_stage(ctx)
+
+        ts = db.now()
+        with db.conn() as c:
+            c.execute("UPDATE attempts SET status='succeeded', ended_at=?, tokens_in=?, "
+                      "tokens_out=?, cost_usd=?, summary=? WHERE id=?",
+                      (ts, result.tokens_in, result.tokens_out, result.cost,
+                       result.summary, st["attempt_id"]))
+            c.execute("UPDATE runs SET spent_usd=spent_usd+?, updated_at=? WHERE id=?",
+                      (result.cost, ts, st["run_id"]))
+            self._save_artifacts(c, st, result)
+            review_required = dict(STAGES).get(st["kind"], False)
+            if review_required:
+                c.execute("UPDATE stages SET status='awaiting_review', lease_owner=NULL, "
+                          "lease_expires_at=NULL, updated_at=? WHERE id=?", (ts, st["id"]))
+                c.execute("INSERT INTO reviews(id,run_id,stage_id,attempt_n,status,created_at) "
+                          "VALUES(?,?,?,?,'pending',?)",
+                          (db.new_id("rev"), st["run_id"], st["id"], st["attempt_n"], ts))
+                c.execute("UPDATE runs SET status='awaiting_review', updated_at=? WHERE id=?",
+                          (ts, st["run_id"]))
+                db.emit(c, st["run_id"], "review",
+                        f"{STAGE_LABEL[st['kind']]} 等待人工审核", result.summary,
+                        stage_id=st["id"], attempt_id=st["attempt_id"])
+            else:
+                c.execute("UPDATE stages SET status='done', lease_owner=NULL, "
+                          "lease_expires_at=NULL, updated_at=? WHERE id=?", (ts, st["id"]))
+                self._advance(c, st["run_id"], st["seq"])
+
+    def _save_artifacts(self, c, st, result):
+        import hashlib
+        for path, content in result.artifacts.items():
+            sha = hashlib.sha256(content.encode()).hexdigest()[:16]
+            c.execute("INSERT INTO artifacts(id,run_id,stage_kind,attempt_n,path,sha256,"
+                      "content,created_at) VALUES(?,?,?,?,?,?,?,?)",
+                      (db.new_id("art"), st["run_id"], st["kind"], st["attempt_n"],
+                       path, sha, content, db.now()))
+
+    def _last_rejection(self, run_id, stage_id):
+        r = db.one("SELECT note FROM reviews WHERE stage_id=? AND status='rejected' "
+                   "ORDER BY decided_at DESC LIMIT 1", (stage_id,))
+        return (r or {}).get("note")
+
+    # -- S4:确定性验证 ---------------------------------------------------
+    def _verify(self, st):
+        ws = self._workspace(st["run_id"])
+        emit = self._emit_for(st["run_id"], st["id"], st["attempt_id"])
+        tools = Tools(ws, emit)
+        svc = None
+        try:
+            svc = tools.start_service("service")
+            res = tools.run_tests("service", "tests",
+                                  env_extra={"BASE_URL": f"http://127.0.0.1:{svc['port']}"})
+        finally:
+            if svc:
+                try:
+                    svc["proc"].terminate()
+                except Exception:
+                    pass
+
+        digest = _digest(res["summary"])
+        ts = db.now()
+        with db.conn() as c:
+            if res["passed"]:
+                c.execute("UPDATE attempts SET status='succeeded', ended_at=?, "
+                          "failure_digest=?, summary=? WHERE id=?",
+                          (ts, None, "全部用例通过", st["attempt_id"]))
+                c.execute("UPDATE stages SET status='done', lease_owner=NULL, "
+                          "lease_expires_at=NULL, updated_at=? WHERE id=?", (ts, st["id"]))
+                db.emit(c, st["run_id"], "verify", "验证通过",
+                        res["summary"], stage_id=st["id"], attempt_id=st["attempt_id"],
+                        duration_ms=res["duration_ms"])
+                self._advance(c, st["run_id"], st["seq"])
+                return
+
+            c.execute("UPDATE attempts SET status='failed', ended_at=?, failure_digest=?, "
+                      "summary=? WHERE id=?", (ts, digest, res["summary"], st["attempt_id"]))
+            c.execute("UPDATE stages SET status='pending', lease_owner=NULL, "
+                      "lease_expires_at=NULL, updated_at=? WHERE id=?", (ts, st["id"]))
+            db.emit(c, st["run_id"], "verify", "验证失败", res["summary"],
+                    stage_id=st["id"], attempt_id=st["attempt_id"],
+                    duration_ms=res["duration_ms"])
+            self._escalate(c, st, digest)
+
+    def _escalate(self, c, st, digest):
+        run = c.execute("SELECT * FROM runs WHERE id=?", (st["run_id"],)).fetchone()
+        same = run["fail_digest"] == digest
+        if not same:
+            c.execute("UPDATE runs SET fail_digest=?, updated_at=? WHERE id=?",
+                      (digest, db.now(), st["run_id"]))
+            c.execute("UPDATE stages SET status='pending', updated_at=? WHERE kind='impl' "
+                      "AND run_id=?", (db.now(), st["run_id"]))
+            db.emit(c, st["run_id"], "stage", "回灌到 S3 实现层",
+                    "失败用例集合有变化,说明在前进")
+            return
+        level = run["escalations"] + 1
+        if level >= len(ESCALATION):
+            c.execute("UPDATE runs SET status='failed', error=?, escalations=?, "
+                      "updated_at=? WHERE id=?",
+                      ("升级到契约层后仍未通过", level, db.now(), st["run_id"]))
+            db.emit(c, st["run_id"], "run", "运行失败",
+                    "失败集连续两轮不变,已升级到最上游")
+            return
+        target = ESCALATION[level]
+        c.execute("UPDATE runs SET escalations=?, updated_at=? WHERE id=?",
+                  (level, db.now(), st["run_id"]))
+        c.execute("UPDATE stages SET status='pending', updated_at=? WHERE kind=? AND run_id=?",
+                  (db.now(), target, st["run_id"]))
+        # 上游重跑前先把下游清回待办
+        c.execute("UPDATE stages SET status='pending', updated_at=? WHERE run_id=? AND seq>?",
+                  (db.now(), st["run_id"], 0))
+        db.emit(c, st["run_id"], "stage",
+                f"失败集连续两轮不变 → 升级到 {STAGE_LABEL[target]}",
+                "实现层改不动,判定问题在上游")
+
+
+def _plus(seconds):
+    import datetime
+    return (datetime.datetime.now(datetime.timezone.utc)
+            + datetime.timedelta(seconds=seconds)).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _digest(text):
+    names = sorted({ln.strip() for ln in (text or "").splitlines()
+                    if ln.strip().startswith(("FAILED", "E   ", "assert"))})
+    return hashlib.sha256("|".join(names).encode()).hexdigest()[:16]
