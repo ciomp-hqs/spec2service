@@ -201,6 +201,7 @@ def run_detail(run_id):
         s["review"] = db.one(
             "SELECT * FROM reviews WHERE stage_id=? ORDER BY created_at DESC LIMIT 1",
             (s["id"],))
+        s["cases"] = cases_for(run_id, s)
     events = db.all_("SELECT * FROM events WHERE run_id=? ORDER BY seq", (run_id,))
     return {"run": summary(r) | {"error": r["error"], "spec_text": r["spec_text"],
                                  "paused": r["paused"], "pause_reason": r["pause_reason"]},
@@ -260,6 +261,71 @@ def conventions():
         return {"text": "", "sections": []}
     sections = [ln[3:].strip() for ln in text.splitlines() if ln.startswith("## ")]
     return {"text": text, "sections": sections}
+
+
+def planned_cases(ir_text):
+    """从契约 IR 推导出"应该有哪些用例"。审核契约时给人看的。"""
+    import json as _json
+    try:
+        ir = _json.loads(ir_text or "{}")
+    except ValueError:
+        return []
+    out = []
+    for ep in ir.get("endpoints", []):
+        group = f"{ep.get('method')} {ep.get('path')}"
+        for v in ep.get("validations", []):
+            e = v.get("error", {})
+            out.append({"group": group, "case": v.get("rule", ""),
+                        "expect": f"{e.get('status', '')} {e.get('code', '')}".strip(),
+                        "kind": "校验"})
+        for r in ep.get("business_rules", []):
+            e = r.get("error", {})
+            out.append({"group": group, "case": r.get("desc", ""),
+                        "expect": f"{e.get('status', '')} {e.get('code', '')}".strip(),
+                        "kind": "业务冲突"})
+        out.append({"group": group, "case": "成功路径", "kind": "正例",
+                    "expect": str(ep.get("response", {}).get("status", ""))})
+    for t in ir.get("assumptions", []):
+        out.append({"group": "假设", "case": t.get("q", ""), "kind": "假设",
+                    "expect": t.get("a", "")})
+    return out
+
+
+def actual_cases(tests_text):
+    """从生成的测试文件里读出真实用例。"""
+    out = []
+    for m in re.finditer(r"def (test_\w+)\s*\(", tests_text or ""):
+        name = m.group(1)
+        out.append({"group": name, "case": name.replace("test_", "").replace("_", " "),
+                    "kind": "用例", "expect": ""})
+    return out
+
+
+def cases_for(run_id, stage):
+    kind = stage["kind"]
+    if kind == "contract":
+        row = db.one("SELECT content FROM artifacts WHERE run_id=? AND stage_kind='contract' "
+                     "ORDER BY attempt_n DESC LIMIT 1", (run_id,))
+        if not row:
+            return {"kind": "planned", "items": []}
+        return {"kind": "planned", "items": planned_cases(row["content"])}
+    if kind == "tests":
+        row = db.one("SELECT content FROM artifacts WHERE run_id=? AND stage_kind='tests' "
+                     "ORDER BY attempt_n DESC LIMIT 1", (run_id,))
+        if not row:
+            return {"kind": "actual", "items": []}
+        items = actual_cases(row["content"])
+        # 拿契约推导的计划用例做覆盖对照
+        ir = db.one("SELECT content FROM artifacts WHERE run_id=? AND stage_kind='contract' "
+                    "ORDER BY attempt_n DESC LIMIT 1", (run_id,))
+        planned = planned_cases(ir["content"]) if ir else []
+        blob = " ".join(x["group"] for x in items).lower()
+        for pc in planned:
+            tokens = [t for t in re.findall(r"[a-z]{4,}", (pc["case"] + " " + pc["expect"]).lower())
+                      if t not in ("validation", "error", "string", "integer")]
+            pc["covered"] = any(t in blob for t in tokens) if tokens else None
+        return {"kind": "actual", "items": items, "planned": planned}
+    return None
 
 
 def brief(spec_text, run):

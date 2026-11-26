@@ -641,10 +641,14 @@ function reviewFocus(d, run, stage) {
   if (last.summary) secA.append(el("p", "fsum", last.summary));
   body.append(secA);
 
+  /* 会被哪些用例验证 */
+  const cs = casesSection(stage);
+  if (cs) body.append(cs);
+
   /* 和上一轮差在哪 */
   const secB = el("div", "fsec");
   const bt = el("div", "fsec-t");
-  bt.append(el("span", null, "② 和上一轮差在哪"));
+  bt.append(el("span", null, "③ 和上一轮差在哪"));
   const stat = el("span", "fstat", "载入中…");
   bt.append(stat);
   secB.append(bt);
@@ -682,7 +686,7 @@ function reviewFocus(d, run, stage) {
 
   /* 决定 */
   const secC = el("div", "fsec");
-  secC.append(el("div", "fsec-t", "③ 你的决定"));
+  secC.append(el("div", "fsec-t", "④ 你的决定"));
 
   const cons = el("div", "consequences");
   const okc = el("div", "cons ok");
@@ -735,6 +739,82 @@ function reviewFocus(d, run, stage) {
 
   c.append(body);
   return c;
+}
+
+function casesSection(stage) {
+  const c = stage.cases;
+  if (!c || (!c.items.length && !(c.planned || []).length)) return null;
+
+  const sec = el("div", "fsec");
+  const t = el("div", "fsec-t");
+  const planned = c.planned || [];
+  if (c.kind === "planned") {
+    t.append(el("span", null, "② 这条契约会被哪些用例验证"));
+    const n = c.items.length;
+    const nb = c.items.filter(x => x.kind !== "假设").length;
+    t.append(el("span", "fstat", `${n} 条 · 其中可执行 ${nb} 条`));
+    sec.append(t);
+
+    const box = el("div", "cases");
+    let group = null;
+    for (const it of c.items) {
+      if (it.group !== group) {
+        group = it.group;
+        const gh = el("div", "cgroup", group);
+        box.append(gh);
+      }
+      const row = el("div", "citem");
+      row.append(el("span", "ck " + it.kind, it.kind));
+      row.append(el("span", "ctx", it.case));
+      if (it.expect) row.append(el("span", "cexp", it.expect));
+      box.append(row);
+    }
+    sec.append(box);
+    const note = el("p", "cnote");
+    note.textContent = "契约批准后,S2 会按这份清单生成用例;假设条目会进交付说明。";
+    sec.append(note);
+    return sec;
+  }
+
+  /* 测试阶段:计划 vs 实际 */
+  t.append(el("span", null, "② 用例覆盖"));
+  const covered = planned.filter(x => x.covered).length;
+  const want = planned.filter(x => x.covered !== null).length;
+  t.append(el("span", "fstat",
+    `实际 ${c.items.length} 条 · 计划 ${planned.length} 条 · 命中 ${covered}/${want}`));
+  sec.append(t);
+
+  const two = el("div", "ccols");
+  const left = el("div");
+  left.append(el("div", "cgroup", "计划(来自契约)"));
+  const lb = el("div", "cases");
+  for (const it of planned) {
+    const row = el("div", "citem" + (it.covered === false ? " miss" : ""));
+    row.append(el("span", "cmk " + (it.covered === true ? "ok" : it.covered === false ? "no" : "na"),
+      it.covered === true ? "✓" : it.covered === false ? "–" : "·"));
+    row.append(el("span", "ctx", it.case));
+    if (it.expect) row.append(el("span", "cexp", it.expect));
+    lb.append(row);
+  }
+  left.append(lb);
+
+  const right = el("div");
+  right.append(el("div", "cgroup", "实际(生成的用例)"));
+  const rb = el("div", "cases");
+  for (const it of c.items) {
+    const row = el("div", "citem");
+    row.append(el("span", "cmk ok", "▸"));
+    row.append(el("span", "ctx mono", it.case));
+    rb.append(row);
+  }
+  right.append(rb);
+
+  two.append(left, right);
+  sec.append(two);
+  const note = el("p", "cnote");
+  note.textContent = "✓ 计划项已找到对应用例,– 未见对应。细看请在下方差异里读测试文件。";
+  sec.append(note);
+  return sec;
 }
 
 function relTime(iso) {
