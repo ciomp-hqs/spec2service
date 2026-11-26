@@ -109,12 +109,19 @@ def decide(reason, *, attempts, max_attempts, paused=False, budget_left=0.0,
 # -- 落盘 ---------------------------------------------------------------
 
 def log(run_id, actor, kind, *, reason=None, detail=None, decision=None,
-        rationale=None, ts=None):
+        rationale=None, ts=None, duration_ms=None):
     with db.conn() as c:
         c.execute("INSERT INTO lifecycle(run_id,ts,actor,kind,reason,detail,"
-                  "decision,rationale) VALUES(?,?,?,?,?,?,?,?)",
+                  "decision,rationale,duration_ms) VALUES(?,?,?,?,?,?,?,?,?)",
                   (run_id, ts or db.now(), actor, kind, reason, detail,
-                   decision, rationale))
+                   decision, rationale, duration_ms))
+
+
+def observe_run_complete(run_id, orch):
+    """运行正常结束时,状态管理 agent 记一条:无需介入。"""
+    log(run_id, "statemgr", "observe", reason="done",
+        detail="所有阶段完成,无需接管",
+        decision="none", rationale="没有未完成的状态,不需要重启任何子 agent")
 
 
 def observe_startup(orch):
@@ -129,25 +136,37 @@ def observe_startup(orch):
 
     log_actor = "statemgr"
     for st in running:
-        reason, detail = classify(reason="crash",
-                                  detail="进程重启前该阶段处于 running 状态")
+        label = {"contract": "S1 契约", "tests": "S2 测试",
+                 "impl": "S3 实现", "verify": "S4 验证"}.get(st["kind"], st["kind"])
+        # 1) 观察
+        log(st["run_id"], log_actor, "observe", reason="crash",
+            detail=f"{label} 在上次进程退出时处于 running 状态",
+            rationale="读盘发现未完成阶段", ts=ts)
+        # 2) 归因
+        reason, detail = classify(
+            reason="crash", detail="进程重启前该阶段处于 running 状态")
+        log(st["run_id"], log_actor, "classify", reason=reason, detail=detail, ts=ts)
+        # 3) 决策
         decision, rationale = decide(
             reason, attempts=st["attempt_count"], max_attempts=3,
             paused=bool(st["paused"]),
             budget_left=st["budget_usd"] - st["spent_usd"])
-        log(st["run_id"], log_actor, "observe", reason=reason, detail=detail,
+        log(st["run_id"], log_actor, "decide", reason=reason,
+            detail=f"第 {st['attempt_count']} 次尝试被中断",
             decision=decision, rationale=rationale, ts=ts)
-        if decision == "wait_for_user":
-            with db.conn() as c:
-                c.execute("UPDATE stages SET status='done' WHERE id=?", (st["id"],)) \
-                    if False else None
-        _apply_abort(st["id"], ts)
+        # 4) 执行
+        if decision != "wait_for_user":
+            _apply_abort(st["id"], ts)
+            log(st["run_id"], log_actor, "act", reason=reason,
+                detail="尝试标记为 aborted,阶段退回 pending,尝试次数不回退",
+                decision=decision, ts=ts)
 
     for r in paused_runs:
         log(r["id"], log_actor, "observe", reason="user_paused",
-            detail=f"运行处于暂停状态:{r['pause_reason'] or '用户暂停'}",
-            decision="wait_for_user",
-            rationale="读盘时发现用户暂停标记,保持暂停,不自动恢复", ts=ts)
+            detail=f"运行处于暂停状态:{r['pause_reason'] or '用户暂停'}", ts=ts)
+        log(r["id"], log_actor, "decide", reason="user_paused",
+            detail="读盘时发现用户暂停标记", decision="wait_for_user",
+            rationale="这是用户的有意决定,保持暂停,不自动恢复", ts=ts)
 
     return len(running), len(paused_runs)
 
@@ -172,7 +191,9 @@ def on_stage_error(orch, stage_row, exc):
         budget_left=run["budget_usd"] - run["spent_usd"],
         backoff_step=max(0, attempts - 1))
 
-    log(stage_row["run_id"], "classifier", "classify", reason=reason, detail=detail)
+    log(stage_row["run_id"], "classifier", "classify", reason=reason, detail=detail,
+        duration_ms=0)
     log(stage_row["run_id"], "statemgr", "decide", reason=reason,
-        detail=f"第 {attempts} 次尝试失败", decision=decision, rationale=rationale)
+        detail=f"第 {attempts} 次尝试失败", decision=decision, rationale=rationale,
+        duration_ms=0)
     return reason, detail, decision, rationale

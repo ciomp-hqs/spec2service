@@ -197,7 +197,8 @@ def run_detail(run_id):
                                  "paused": r["paused"], "pause_reason": r["pause_reason"]},
             "stages": stages, "events": events,
             "tasks": task_tree(run_id)["items"],
-            "lifecycle": lifecycle(run_id)}
+            "lifecycle": lifecycle(run_id),
+            "agents": agent_stats(run_id, stages)}
 
 
 def artifact(run_id, q):
@@ -229,6 +230,60 @@ def diff(run_id, q):
                                         lineterm="", n=3))
     return {"stage": stage, "attempts": attempts, "old": pa, "new": pb, "unified": ud,
             "old_n": a, "new_n": b}
+
+
+def agent_stats(run_id, stages):
+    """按 agent 汇总:调用次数、耗时、token、成本。
+
+    状态管理 agent 不调模型,它的指标是观察/归因/决策的条数。
+    """
+    evs = db.all_("SELECT * FROM events WHERE run_id=? ORDER BY seq", (run_id,))
+    label = {s["id"]: s["label"] for s in stages}
+    agg = {}
+
+    def slot(key, lbl, kind):
+        return agg.setdefault(key, {"key": key, "label": lbl, "kind": kind,
+                                    "model_calls": 0, "tool_calls": 0, "ms": 0,
+                                    "tokens_in": 0, "tokens_out": 0, "cost_usd": 0.0,
+                                    "last": None, "events": 0})
+
+    for e in evs:
+        if not e["stage_id"] or e["stage_id"] not in label:
+            continue
+        a = slot(e["stage_id"], label[e["stage_id"]], "stage")
+        a["events"] += 1
+        a["ms"] += e["duration_ms"] or 0
+        a["tokens_in"] += e["tokens_in"] or 0
+        a["tokens_out"] += e["tokens_out"] or 0
+        a["cost_usd"] += e["cost_usd"] or 0.0
+        if e["type"] == "model":
+            a["model_calls"] += 1
+            a["last"] = e["title"]
+        elif e["type"] == "tool":
+            a["tool_calls"] += 1
+
+    lcs = db.all_("SELECT * FROM lifecycle WHERE run_id=? ORDER BY id", (run_id,))
+    sm = {"key": "statemgr", "label": "状态管理 agent", "kind": "statemgr",
+          "observe": 0, "classify": 0, "decide": 0, "act": 0,
+          "ms": 0, "last": None, "events": len(lcs), "reason": None,
+          "decision": None, "by_reason": {}}
+    for r in lcs:
+        if r["kind"] in ("observe", "classify", "decide", "act"):
+            sm[r["kind"]] += 1
+        sm["ms"] += r["duration_ms"] or 0
+        # 按"决策"计一次事件,避免观察/归因/决策/执行四步各算一次
+        if r["reason"] and r["kind"] == "decide":
+            sm["by_reason"][r["reason"]] = sm["by_reason"].get(r["reason"], 0) + 1
+            sm["reason"] = r["reason"]
+        if r["decision"]:
+            sm["decision"] = r["decision"]
+        sm["last"] = r["rationale"] or r["detail"] or sm["last"]
+
+    rows = [sm] + [agg[k] for k in agg]
+    for a in rows:
+        if a["kind"] == "stage":
+            a["cost_usd"] = round(a["cost_usd"], 4)
+    return rows
 
 
 def task_tree(run_id):

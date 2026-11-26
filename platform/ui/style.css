@@ -211,3 +211,44 @@ button.ghost:hover{border-color:var(--accent);color:var(--accent)}
 /* ---- 运行信息面板 ---- */
 .kv.panel{margin-bottom:1rem;max-width:44rem}
 .kv dd .bar{margin-top:.3rem}
+
+/* ---- 时间线头部汇总 ---- */
+.panel h2 .hsum{float:right;text-transform:none;letter-spacing:0;color:var(--dim);
+  font-size:.68rem;font-variant-numeric:tabular-nums}
+.panel h2::after{content:"";display:block;clear:both}
+
+/* ---- 结构化指标块 ---- */
+.mets{display:flex;flex-wrap:wrap;gap:.3rem;margin-top:.25rem}
+.met{display:inline-flex;align-items:baseline;gap:.25rem;font-family:var(--mono);
+  font-size:.66rem;background:var(--panel-2);border-radius:3px;padding:.08rem .35rem}
+.met .mk{color:var(--dim)}
+.met .mv{color:var(--fg);font-variant-numeric:tabular-nums}
+.ev.model .met{background:var(--accent-soft)}
+.ev.model .met .mv{color:var(--accent)}
+
+/* ---- agent 指标 ---- */
+.agents{display:grid;grid-template-columns:repeat(auto-fit,minmax(11.5rem,1fr));
+  gap:.7rem;padding:.7rem .8rem}
+.ac{border:1px solid var(--line);border-radius:6px;padding:.55rem .65rem;background:var(--panel-2)}
+.ac.sm{border-color:var(--warn);background:var(--warn-soft)}
+.act{display:flex;justify-content:space-between;align-items:baseline;gap:.4rem;margin-bottom:.35rem}
+.an{font-weight:600;font-size:.8rem}
+.abadge{font-family:var(--mono);font-size:.62rem;color:var(--dim);white-space:nowrap}
+.ac.sm .abadge{color:var(--warn)}
+.am{display:grid;grid-template-columns:auto 1fr;gap:.12rem .5rem;margin:0;font-size:.72rem}
+.am dt{color:var(--dim);font-family:var(--mono);font-size:.66rem}
+.am dd{margin:0;font-family:var(--mono);font-size:.7rem;text-align:right;
+  font-variant-numeric:tabular-nums}
+.adec{margin-top:.4rem;font-family:var(--mono);font-size:.64rem}
+
+/* ---- 状态管理 agent 能力清单 ---- */
+.ac.sm{grid-column:span 2}
+@media (max-width:52rem){.ac.sm{grid-column:1/-1}}
+.caps-list{margin-top:.5rem;border-top:1px solid rgba(138,90,18,.25);padding-top:.45rem}
+.capl{font-family:var(--mono);font-size:.62rem;letter-spacing:.05em;color:var(--warn);
+  margin-bottom:.3rem}
+.caprow{display:flex;justify-content:space-between;align-items:center;gap:.4rem;
+  padding:.1rem 0;opacity:.55}
+.caprow.hit{opacity:1}
+.capn{font-family:var(--mono);font-size:.64rem;color:var(--dim);
+  font-variant-numeric:tabular-nums}

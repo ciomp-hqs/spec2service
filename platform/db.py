@@ -121,7 +121,8 @@ CREATE TABLE IF NOT EXISTS lifecycle (
   reason      TEXT,                   -- user_paused|network|rate_limit|crash|budget|timeout|fatal|done
   detail      TEXT,
   decision    TEXT,                   -- resume_now|resume_backoff|wait_for_user|give_up|none
-  rationale   TEXT
+  rationale   TEXT,
+  duration_ms INTEGER
 );
 CREATE INDEX IF NOT EXISTS ix_events_run ON events(run_id, seq);
 CREATE INDEX IF NOT EXISTS ix_tasks_run ON tasks(run_id, ordinal);
@@ -151,9 +152,21 @@ def conn():
         c.close()
 
 
+MIGRATIONS = [
+    ("lifecycle", "duration_ms", "INTEGER"),
+    ("runs", "paused", "INTEGER NOT NULL DEFAULT 0"),
+    ("runs", "pause_reason", "TEXT"),
+    ("runs", "resume_from", "TEXT"),
+]
+
+
 def init():
     with conn() as c:
         c.executescript(SCHEMA)
+        for table, col, decl in MIGRATIONS:
+            have = {r[1] for r in c.execute(f"PRAGMA table_info({table})")}
+            if col not in have:
+                c.execute(f"ALTER TABLE {table} ADD COLUMN {col} {decl}")
 
 
 def one(sql, args=()):

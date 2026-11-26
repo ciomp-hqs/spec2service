@@ -224,19 +224,22 @@ function renderDetail(d) {
   const cols = el("div", "cols");
 
   const tlPanel = el("div", "panel");
-  tlPanel.append(el("h2", null, `时间线 · ${d.events.length} 条事件`));
+  const totals = summarize(d.events);
+  const tlHead = el("h2", null, "时间线");
+  tlHead.append(el("span", "hsum",
+    `${d.events.length} 条 · 模型 ${totals.model} 次 · 工具 ${totals.tool} 次 · ` +
+    `${fmtMs(totals.ms)} · ${fmtTok(totals.tin, totals.tout)} · ${money(totals.cost)}`));
+  tlPanel.append(tlHead);
   const tl = el("div", "tl");
   for (const ev of d.events) {
     const row = el("div", "ev " + ev.type);
     row.append(el("span", "t", (ev.ts || "").slice(11, 19)));
     const body = el("div");
-    const h = el("div", "h", ev.title);
-    const extra = [];
-    if (ev.duration_ms != null) extra.push(ev.duration_ms + " ms");
-    if (ev.tokens_in) extra.push(`${ev.tokens_in}→${ev.tokens_out} tok`);
-    if (ev.cost_usd) extra.push(money(ev.cost_usd));
-    if (extra.length) h.append(el("span", "m", extra.join(" · ")));
+    const h = el("div", "h");
+    h.append(document.createTextNode(ev.title));
     body.append(h);
+    const mets = metricChips(ev);
+    if (mets) body.append(mets);
     if (ev.detail) body.append(el("div", "d", ev.detail));
     row.append(body);
     tl.append(row);
@@ -257,10 +260,117 @@ function renderDetail(d) {
   cols.append(side);
   root.append(cols);
 
+  root.append(agentsPanel(d));
+
   const bot = el("div", "botgrid");
   bot.append(taskPanel(d));
   bot.append(lifecyclePanel(d));
   root.append(bot);
+}
+
+function fmtMs(ms) {
+  if (ms == null) return "—";
+  if (ms < 1000) return ms + " ms";
+  const s = ms / 1000;
+  if (s < 60) return s.toFixed(1) + " s";
+  const m = Math.floor(s / 60);
+  return m + " min " + Math.round(s - m * 60) + " s";
+}
+function fmtTok(tin, tout) {
+  if (!tin && !tout) return "— token";
+  const k = n => n >= 1000 ? (n / 1000).toFixed(1) + "k" : String(n || 0);
+  return `${k(tin)}→${k(tout)} token`;
+}
+
+function summarize(events) {
+  const t = { model: 0, tool: 0, ms: 0, tin: 0, tout: 0, cost: 0 };
+  for (const e of events) {
+    if (e.type === "model") t.model++;
+    if (e.type === "tool") t.tool++;
+    t.ms += e.duration_ms || 0;
+    t.tin += e.tokens_in || 0;
+    t.tout += e.tokens_out || 0;
+    t.cost += e.cost_usd || 0;
+  }
+  return t;
+}
+
+function metricChips(ev) {
+  const parts = [];
+  if (ev.duration_ms != null) parts.push(["耗时", fmtMs(ev.duration_ms)]);
+  if (ev.tokens_in || ev.tokens_out) {
+    parts.push(["入", String(ev.tokens_in || 0)]);
+    parts.push(["出", String(ev.tokens_out || 0)]);
+  }
+  if (ev.cost_usd) parts.push(["成本", money(ev.cost_usd)]);
+  if (!parts.length) return null;
+  const row = el("div", "mets");
+  for (const [k, v] of parts) {
+    const c = el("span", "met");
+    c.append(el("span", "mk", k));
+    c.append(el("span", "mv", v));
+    row.append(c);
+  }
+  return row;
+}
+
+function agentsPanel(d) {
+  const p = el("div", "panel");
+  p.append(el("h2", null, "agent 指标"));
+  const grid = el("div", "agents");
+  for (const a of (d.agents || [])) {
+    const card = el("div", "ac " + a.kind + (a.key === "statemgr" ? " sm" : ""));
+    const top = el("div", "act");
+    top.append(el("span", "an", a.label));
+    if (a.kind === "statemgr") {
+      top.append(el("span", "abadge", "无模型调用"));
+    } else {
+      top.append(el("span", "abadge", `${a.model_calls} 模型 / ${a.tool_calls} 工具`));
+    }
+    card.append(top);
+
+    const rows = el("dl", "am");
+    if (a.kind === "statemgr") {
+      rows.innerHTML =
+        `<dt>观察</dt><dd>${a.observe}</dd>` +
+        `<dt>归因</dt><dd>${a.classify}</dd>` +
+        `<dt>决策</dt><dd>${a.decide}</dd>` +
+        `<dt>执行</dt><dd>${a.act}</dd>` +
+        `<dt>耗时</dt><dd>${fmtMs(a.ms || 0)}</dd>`;
+    } else {
+      rows.innerHTML =
+        `<dt>耗时</dt><dd>${fmtMs(a.ms)}</dd>` +
+        `<dt>token</dt><dd>${fmtTok(a.tokens_in, a.tokens_out)}</dd>` +
+        `<dt>成本</dt><dd>${money(a.cost_usd)}</dd>` +
+        `<dt>事件</dt><dd>${a.events}</dd>`;
+    }
+    card.append(rows);
+    if (a.kind === "statemgr") {
+      const seen = a.by_reason || {};
+      const cap = el("div", "caps-list");
+      cap.append(el("div", "capl", "可识别的停机原因"));
+      const keys = ["user_paused", "network", "rate_limit", "crash",
+                    "timeout", "budget", "fatal"];
+      for (const k of keys) {
+        const n = seen[k] || 0;
+        const row = el("div", "caprow" + (n ? " hit" : ""));
+        row.append(el("span", "chip " + k, REASON_LABEL[k] || k));
+        row.append(el("span", "capn", n ? n + " 次" : "0"));
+        cap.append(row);
+      }
+      card.append(cap);
+      if (a.decision) {
+        const dec = el("div", "adec");
+        dec.append(el("span", "dec " + a.decision, "最近决策 → " +
+          (DECISION_LABEL[a.decision] || a.decision)));
+        card.append(dec);
+      }
+    }
+    p.append(grid);
+    grid.append(card);
+  }
+  p.append(grid);
+  return p;
 }
 
 function taskPanel(d) {
@@ -315,6 +425,14 @@ function lifecyclePanel(d) {
     body.append(head);
     if (r.detail) body.append(el("div", "d", r.detail));
     if (r.rationale) body.append(el("div", "rt", r.rationale));
+    if (r.duration_ms != null) {
+      const m = el("div", "mets");
+      const c = el("span", "met");
+      c.append(el("span", "mk", "归因+决策耗时"));
+      c.append(el("span", "mv", fmtMs(r.duration_ms)));
+      m.append(c);
+      body.append(m);
+    }
     row.append(body);
     box.append(row);
   }

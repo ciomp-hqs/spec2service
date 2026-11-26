@@ -144,6 +144,7 @@ class Orchestrator:
             c.execute("UPDATE runs SET status='succeeded', updated_at=?, current_stage=NULL"
                       " WHERE id=?", (db.now(), run_id))
             db.emit(c, run_id, "run", "运行成功", "所有阶段通过")
+            sm.observe_run_complete(run_id, self)
 
     def startup_reclaim(self):
         """启动时由状态管理 agent 接管:观察、归因、决策,全部落进 lifecycle。"""
